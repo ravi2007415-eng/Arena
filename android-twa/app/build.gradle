@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.arena.tn'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.arena.tn"
+        minSdk 23
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+
+        // Update hostName with your live HTTPS domain after Phase 6 deploy
+        resValue "string", "appName", "Arena"
+        resValue "string", "launcherName", "Arena"
+        resValue "string", "hostName", "YOUR_DOMAIN.vercel.app"
+        resValue "string", "launchUrl", "https://YOUR_DOMAIN.vercel.app/"
+        resValue "string", "assetStatements", """
+            [{
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": "com.arena.tn",
+                    "sha256_cert_fingerprints": ["REPLACE_WITH_YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT"]
+                }
+            }]
+        """
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

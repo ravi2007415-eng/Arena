@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" fill="none">
+  <rect width="800" height="1000" fill="#C8102E"/>
+  <rect x="32" y="32" width="736" height="936" stroke="#F4F1EA" stroke-opacity="0.85" stroke-width="4"/>
+  <line x1="32" y1="132" x2="768" y2="132" stroke="#17191B" stroke-width="4"/>
+  <rect x="56" y="60" width="244" height="44" fill="#17191B"/>
+  <text x="178" y="90" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="24" fill="#F4F1EA">ATHLETICS</text>
+  <text x="740" y="92" text-anchor="end" font-family="Arial, sans-serif" font-size="24" fill="#F4F1EA">SALEM • TRACK</text>
+
+  <rect x="115" y="195" width="570" height="310" rx="155" stroke="#F4F1EA" stroke-width="8"/>
+  <rect x="150" y="230" width="500" height="240" rx="120" stroke="#17191B" stroke-width="6"/>
+  <rect x="185" y="265" width="430" height="170" rx="85" stroke="#F4F1EA" stroke-width="4"/>
+  <rect x="220" y="300" width="360" height="100" rx="50" fill="#1F5C42" stroke="#F4F1EA" stroke-width="4"/>
+  <text x="400" y="364" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="38" fill="#F4F1EA">100M • 400M • 5K</text>
+
+  <text x="56" y="622" font-family="Arial, sans-serif" font-weight="700" font-size="66" fill="#F4F1EA">SALEM OPEN TRACK</text>
+  <text x="56" y="700" font-family="Arial, sans-serif" font-weight="700" font-size="66" fill="#F4F1EA">&amp; FIELD TRIALS</text>
+  <line x1="56" y1="742" x2="744" y2="742" stroke="#F4F1EA" stroke-opacity="0.45" stroke-width="3"/>
+  <text x="56" y="798" font-family="Arial, sans-serif" font-size="25" fill="#F4F1EA">MAHATMA GANDHI STADIUM • SALEM</text>
+  <rect x="56" y="846" width="688" height="70" fill="#17191B"/>
+  <text x="400" y="891" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="30" fill="#F4F1EA">ELECTRONIC TIMING • MERIT CERTIFICATES</text>
+</svg>
