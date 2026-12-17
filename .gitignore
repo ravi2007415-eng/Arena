@@ -47,3 +47,4 @@ next-env.d.ts
 *.jks
 *.keystore
 local.properties
+*-DESKTOP-CQ381OE*

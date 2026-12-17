@@ -1,24 +1,25 @@
-import { notFound } from "next/navigation";
-import { TournamentDetailClient } from "@/components/TournamentDetailClient";
+import { notFound, redirect } from "next/navigation";
+import { TOURNAMENTS_SEED } from "@/lib/arena-seed";
+import { isUpcomingIST } from "@/lib/date-ist";
 import { SAMPLE_TOURNAMENTS } from "@/lib/sample-data";
 
-export function generateStaticParams() {
-  return SAMPLE_TOURNAMENTS.map((item) => ({
-    id: item.id,
-  }));
-}
+export const instant = false;
 
-export default async function TournamentDetailPage({
+export default async function TournamentRedirect({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const tournament = SAMPLE_TOURNAMENTS.find((item) => item.id === id);
+  const inMain = TOURNAMENTS_SEED.find((t) => t.id === id);
+  if (inMain) {
+    redirect(`/en/tournaments/${encodeURIComponent(id)}`);
+  }
 
-  if (!tournament) {
+  const inListings = SAMPLE_TOURNAMENTS.find((t) => t.id === id);
+  if (!inListings || inListings.status !== "approved" || !isUpcomingIST(inListings.start_date)) {
     notFound();
   }
 
-  return <TournamentDetailClient tournament={tournament} />;
+  redirect(`/en/fixtures`);
 }

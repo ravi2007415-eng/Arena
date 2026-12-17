@@ -6,10 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/arena.test.mjs",
+    "security-check": "node scripts/security-check.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",
+    "mongodb": "^6.12.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"

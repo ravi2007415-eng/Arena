@@ -5,6 +5,7 @@ export type SportType =
   | "Kabaddi"
   | "Athletics"
   | "Basketball"
+  | "Badminton"
   | "Other";
 
 export type TournamentStatus =
@@ -64,6 +65,7 @@ export interface DeletionRequest {
   identifier: string;
   reason: string;
   source: "in-app" | "web";
+  status?: "pending" | "completed";
   created_at: string;
 }
 

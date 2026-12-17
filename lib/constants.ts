@@ -11,6 +11,7 @@ export const SPORTS: {
   { id: "Kabaddi", labelEn: "Kabaddi", labelTa: "கபடி" },
   { id: "Athletics", labelEn: "Athletics", labelTa: "தடகளம்" },
   { id: "Basketball", labelEn: "Basketball", labelTa: "கூடைப்பந்து" },
+  { id: "Badminton", labelEn: "Badminton", labelTa: "பேட்மிண்டன்" },
   { id: "Other", labelEn: "Other", labelTa: "பிற" },
 ];
 

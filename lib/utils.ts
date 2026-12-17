@@ -82,8 +82,15 @@ export function getDistanceToDistrictKm(
 }
 
 export function buildMapUrl(tournament: Tournament): string {
-  if (tournament.map_link && tournament.map_link.startsWith("https://")) {
-    return tournament.map_link;
+  if (tournament.map_link) {
+    try {
+      const parsed = new URL(tournament.map_link);
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall back to Google Maps query below
+    }
   }
   const query = encodeURIComponent(`${tournament.venue}, ${tournament.district}, Tamil Nadu`);
   return `https://www.google.com/maps/search/?api=1&query=${query}`;

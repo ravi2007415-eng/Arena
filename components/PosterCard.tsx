@@ -28,7 +28,7 @@ export function PosterCard({ tournament, distanceKm }: PosterCardProps) {
     ? `${origin}/tournament/${tournament.id}`
     : `/tournament/${tournament.id}`;
   const shareHref = buildWhatsAppShareUrl(tournament, shareTarget);
-  const telHref = `tel:${tournament.phone.replace(/\s+/g, "")}`;
+  const telHref = `tel:${tournament.phone.replace(/[^\d+]/g, "")}`;
 
   return (
     <article className="border-b border-[var(--border)] pb-5">

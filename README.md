@@ -1,36 +1,69 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Arena — Tamil Nadu Sports Fixtures, Live Scores & Tournaments
 
-## Getting Started
+Arena is a mobile-first, bilingual (**English & தமிழ்**) sports social network and tournament discovery platform built with Next.js App Router, TypeScript, and Tailwind CSS (ready for **MongoDB**).
 
-First, run the development server:
+## Features
+- **Localized App (`/en/...` & `/ta/...`):** Full English & Tamil UI, sports vocabulary, team/venue/fixture localization, and `Intl.DateTimeFormat` date/time formatting.
+- **Zero-Config Demo Mode:** Explore all screens immediately without external services using seeded Tamil Nadu teams, venues, tournaments, live scores, notifications, and 4 quick-switch roles.
+- **11 Sport Visual Themes:** Volleyball, Cricket, Football, Kabaddi, Athletics, Basketball, Hockey, Tennis, Badminton, Running, and Other — each with custom SVG court/pitch/track graphics and motion presets (respecting `prefers-reduced-motion`).
+- **Discovery & Maps:** Search by English or Tamil names, filter by sport, all 38 Tamil Nadu districts, date range, status, and "Near me" distance radius (5/10/25/50 km), with Card, List, Calendar, and Interactive Map views.
+- **Live Match Center:** Real-time demo/referee scoring for Volleyball sets, Cricket overs/runs/wickets, Football goals/cards, Kabaddi raids/tackles, Basketball quarters, and Athletics lanes.
+- **Calendar & Reminders:** Month, Week, Day, and Agenda views with Google Calendar, Apple Calendar, and `.ics` download.
+- **Role-Based Workspaces:** Viewer, Organizer (`/organizer`), Referee (`/referee`), Team Manager, and Admin (`/admin` with analytics charts, approval queue, report moderation, user management, and audit logs).
 
+## Demo Accounts
+Switch instantly in the Demo Mode bar or on `/en/profile` (for local development/demo only):
+- **Viewer:** `viewer@arena.demo` (password: `demo-viewer-2026`)
+- **Player:** `player@arena.demo` (password: `demo-player-2026`)
+- **Organizer:** `organizer@arena.demo` (password: `demo-organizer-2026`)
+- **Referee:** `referee@arena.demo` (password: `demo-referee-2026`)
+- **Admin:** `admin@arena.demo` (password: `demo-admin-2026`)
+
+## Routes Overview
+- `/en`, `/ta`, `/en/home`, `/ta/home` — Location-Based Sports Social Feed Homepage
+- `/en/explore` — Explore Matches, Live, Tournaments, Teams, Players, Tryouts & Results
+- `/en/nearby` — Radius-Based Nearby Matches & Interactive Map
+- `/en/players` — Players Looking for Teams & Open Tryouts
+- `/en/dashboard` — Personalized Metrics Dashboard
+- `/en/fixtures`, `/en/fixtures/[fixtureId]` — Match Discovery, Filters, Map & Match Details
+- `/en/live`, `/en/live/[fixtureId]`, `/en/fixtures/[fixtureId]/live` — Live Match Center
+- `/en/calendar` — Month/Week/Day/List Calendar & `.ics` Export
+- `/en/sports`, `/en/sports/[sportId]` — Sport Hubs & Visual Heroes
+- `/en/teams`, `/en/teams/[teamId]` — Teams, Rosters & Win/Loss Records
+- `/en/tournaments`, `/en/tournaments/[tournamentId]` — Standings, Brackets, Rules
+- `/en/venues`, `/en/venues/[venueId]` — Stadiums, Maps, Facilities & Directions
+- `/en/saved`, `/en/notifications`, `/en/profile` — Saved Items, Alerts & Settings
+- `/en/organizer`, `/en/referee`, `/en/admin` — Role-Protected Workspaces
+
+## Setup & Local Development
+1. Install Node.js LTS (`>= 20`) and run inside `arena/`:
+   ```bash
+   npm install
+   ```
+2. Optional live MongoDB database setup (Demo Mode works immediately without this):
+   Add `.env.local`:
+   ```env
+   MONGODB_URI=your_mongodb_atlas_connection_string
+   MONGODB_DB=arena
+   ```
+   *(Prisma schema definitions are also included in `prisma/schema.prisma`.)*
+3. Start development mode:
+   ```bash
+   npm run dev
+   ```
+   Open `http://localhost:3000`.
+
+## Testing & Verification
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run lint
+npm test
+npm run security-check
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Production Deployment (Vercel Free Tier)
+See `DEPLOYMENT_GUIDE.md` for step-by-step free Vercel + MongoDB Atlas deployment and Google Play TWA instructions.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Known Limitations
+- Demo Mode edits persist in browser `localStorage` and server memory until reset via **Reset demo data**.
+- Playwright E2E spec (`e2e/arena.spec.ts`) requires installing `@playwright/test` and Chromium locally before running `npx playwright test`.

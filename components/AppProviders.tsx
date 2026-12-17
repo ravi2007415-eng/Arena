@@ -101,20 +101,7 @@ let cachedSavedParsed: string[] = EMPTY_SAVED;
 const DEFAULT_SAFETY: SafetyState = {
   blockedPostIds: [],
   blockedOrganizerIds: [],
-  reports: [
-    {
-      id: "rep-sample-1",
-      tournament_id: "tn-kb-trichy-2026",
-      tournament_title: "Tamil Mann Mat Pro Kabaddi Meet",
-      organizer_id: "org-4",
-      organizer_name: "Cauvery Kabaddi Kazhagam",
-      target_type: "post",
-      reason: "Wrong dates, venue, or entry fee",
-      notes: "Sample report for testing admin moderation.",
-      status: "open",
-      created_at: "2026-12-12T10:00:00Z",
-    },
-  ],
+  reports: [],
   moderationOverrides: {},
   deletionRequests: [],
 };
@@ -210,7 +197,8 @@ function getSafetySnapshot(): SafetyState {
         ? parsed.reports
         : DEFAULT_SAFETY.reports,
       moderationOverrides:
-        parsed.moderationOverrides && typeof parsed.moderationOverrides === "object"
+        parsed.moderationOverrides &&
+        typeof parsed.moderationOverrides === "object"
           ? parsed.moderationOverrides
           : {},
       deletionRequests: Array.isArray(parsed.deletionRequests)

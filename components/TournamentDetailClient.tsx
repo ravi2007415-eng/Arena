@@ -70,7 +70,7 @@ export function TournamentDetailClient({
     ? `${origin}/tournament/${tournament.id}`
     : `/tournament/${tournament.id}`;
   const whatsappUrl = buildWhatsAppShareUrl(tournament, shareTarget);
-  const telHref = `tel:${tournament.phone.replace(/\s+/g, "")}`;
+  const telHref = `tel:${tournament.phone.replace(/[^\d+]/g, "")}`;
 
   const handleSubmitReport = (e: React.FormEvent) => {
     e.preventDefault();

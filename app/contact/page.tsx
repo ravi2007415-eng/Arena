@@ -1,21 +1,33 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ContactFormClient } from "@/components/arena/ContactFormClient";
+
+export const metadata: Metadata = {
+  title: "Contact Arena Support | Arena",
+  description:
+    "Reach the Arena Tamil Nadu verification, moderation, and grievance support desk.",
+};
+
 export default function ContactPage() {
   return (
-    <div className="px-3 pb-6 pt-3 sm:px-4">
-      <div className="space-y-3 rounded border border-[var(--border)] bg-[var(--surface)] p-4">
-        <h1 className="text-xl font-bold text-[var(--foreground)]">Contact</h1>
-        <p className="text-sm leading-relaxed text-[var(--foreground)]">
-          Questions about posting a tournament, verifying a club, or correcting tournament details?
-        </p>
-        <div className="space-y-1.5 rounded border border-[var(--border)] bg-[var(--background)] p-3.5 text-sm">
-          <p className="font-bold text-[var(--foreground)]">
-            Arena Tamil Nadu Desk
+    <div className="mx-auto max-w-2xl space-y-6 px-4 py-8">
+      <div className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--foreground)]">
+            Contact Arena Support
+          </h1>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
+            Questions about posting a tournament, verifying an organizer club, correcting fixture details, or filing a DPDP data grievance?
           </p>
-          <p className="text-[var(--muted)]">
-            Official support email will be added before public deployment in Phase 6.
-          </p>
-          <p className="text-[var(--muted)]">
-            To flag an inaccurate poster, tap Report on that tournament page.
-          </p>
+        </div>
+
+        <ContactFormClient />
+
+        <div className="flex flex-wrap gap-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted)]">
+          <Link href="/" className="hover:underline">Home</Link>
+          <Link href="/about" className="hover:underline">About</Link>
+          <Link href="/privacy" className="hover:underline">Privacy</Link>
+          <Link href="/terms" className="hover:underline">Terms</Link>
         </div>
       </div>
     </div>

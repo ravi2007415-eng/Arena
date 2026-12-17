@@ -59,8 +59,15 @@ export function validateTournamentInput(data: {
   if (data.venue.trim().length < 4) {
     errors.venue = "Enter a valid venue / ground name.";
   }
-  if (data.map_link && data.map_link.trim() && !data.map_link.startsWith("https://")) {
-    errors.map_link = "Map link must start with https://";
+  if (data.map_link && data.map_link.trim()) {
+    try {
+      const parsed = new URL(data.map_link.trim());
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        errors.map_link = "Map link must be a valid https:// URL.";
+      }
+    } catch {
+      errors.map_link = "Map link must start with https://";
+    }
   }
   if (!data.start_date) {
     errors.start_date = "Start date is required.";
@@ -93,4 +100,65 @@ export function validateTournamentInput(data: {
     valid: Object.keys(errors).length === 0,
     errors,
   };
+}
+
+export interface TournamentFormPayload {
+  title: string;
+  sport: string;
+  category: string;
+  district: string;
+  venue: string;
+  map_link: string;
+  start_date: string;
+  last_register_date: string;
+  entry_fee: string;
+  prize: string;
+  team_size: string;
+  age_limit: string;
+  rules: string;
+  organizer_name: string;
+  phone: string;
+  poster_url: string;
+}
+
+export function normalizeTournamentPayload(
+  raw: Record<string, unknown>
+): TournamentFormPayload {
+  const str = (key: string, maxLen: number) => {
+    const val = raw[key];
+    return typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+  };
+
+  return {
+    title: str("title", 120),
+    sport: str("sport", 30),
+    category: str("category", 60),
+    district: str("district", 40),
+    venue: str("venue", 160),
+    map_link: str("map_link", 400),
+    start_date: str("start_date", 10),
+    last_register_date: str("last_register_date", 10),
+    entry_fee: str("entry_fee", 60),
+    prize: str("prize", 100),
+    team_size: str("team_size", 60),
+    age_limit: str("age_limit", 60),
+    rules: str("rules", 1500),
+    organizer_name: str("organizer_name", 100),
+    phone: str("phone", 25),
+    poster_url: str("poster_url", 500),
+  };
+}
+
+export function isAllowedPosterUrl(
+  posterUrl: string,
+  mediaBaseUrl?: string
+): boolean {
+  if (!posterUrl || posterUrl.includes("..")) return false;
+  if (mediaBaseUrl) {
+    const cleanBase = mediaBaseUrl.replace(/\/+$/, "");
+    if (posterUrl.startsWith(`${cleanBase}/posters/`)) {
+      return true;
+    }
+  }
+  return posterUrl.startsWith("/posters/");
 }

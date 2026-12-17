@@ -1,13 +1,10 @@
-const CACHE_NAME = "arena-shell-v1";
+const CACHE_NAME = "arena-shell-v2";
 const APP_SHELL = [
-  "/",
-  "/search",
-  "/saved",
-  "/login",
+  "/en",
+  "/offline",
+  "/about",
   "/privacy",
   "/terms",
-  "/delete-account",
-  "/arena-logo.jpg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
 ];
@@ -36,16 +33,23 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.includes("/admin")) return;
 
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          if (res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
           return res;
         })
-        .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/")))
+        .catch(() =>
+          caches
+            .match(event.request)
+            .then((cached) => cached || caches.match("/offline") || caches.match("/en"))
+        )
     );
     return;
   }

@@ -1,0 +1,386 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  permissions Json
+  users       User[]
+  createdAt   DateTime @default(now())
+}
+
+model User {
+  id                 String              @id @default(uuid())
+  email              String              @unique
+  name               String
+  nameTa             String?
+  phone              String?
+  passwordHash       String?
+  roleId             String
+  role               Role                @relation(fields: [roleId], references: [id])
+  preferredLocale    String              @default("en")
+  preferredDistricts String[]            @default([])
+  preferredSports    String[]            @default([])
+  suspended          Boolean             @default(false)
+  savedFixtures      SavedFixture[]
+  followedTeams      FollowedTeam[]
+  followedSports     FollowedSport[]
+  notifications      Notification[]
+  reminders          Reminder[]
+  submissions        FixtureSubmission[]
+  auditLogs          AuditLog[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+model Sport {
+  id           String        @id
+  nameEn       String
+  nameTa       String
+  primaryColor String
+  formats      String[]
+  teams        Team[]
+  tournaments  Tournament[]
+  fixtures     Fixture[]
+  followedBy   FollowedSport[]
+  createdAt    DateTime      @default(now())
+}
+
+model District {
+  id        String       @id
+  nameEn    String
+  nameTa    String
+  lat       Float
+  lng       Float
+  venues    Venue[]
+  teams     Team[]
+  fixtures  Fixture[]
+  createdAt DateTime     @default(now())
+}
+
+model Venue {
+  id              String       @id @default(cuid())
+  nameEn          String
+  nameTa          String
+  addressEn       String
+  addressTa       String
+  districtId      String
+  district        District     @relation(fields: [districtId], references: [id], onDelete: Cascade)
+  lat             Float
+  lng             Float
+  capacity        Int
+  sportsSupported String[]
+  facilities      Json
+  contactPhone    String
+  photoUrl        String
+  tournaments     Tournament[]
+  fixtures        Fixture[]
+  createdAt       DateTime     @default(now())
+}
+
+model Team {
+  id             String         @id @default(cuid())
+  nameEn         String
+  nameTa         String
+  shortName      String
+  sportId        String
+  sport          Sport          @relation(fields: [sportId], references: [id])
+  districtId     String
+  district       District       @relation(fields: [districtId], references: [id])
+  primaryColor   String
+  secondaryColor String
+  wins           Int            @default(0)
+  losses         Int            @default(0)
+  draws          Int            @default(0)
+  players        Player[]
+  homeFixtures   Fixture[]      @relation("HomeTeam")
+  awayFixtures   Fixture[]      @relation("AwayTeam")
+  standings      Standing[]
+  followers      FollowedTeam[]
+  createdAt      DateTime       @default(now())
+}
+
+model Player {
+  id           String   @id @default(cuid())
+  teamId       String
+  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  nameEn       String
+  nameTa       String
+  jerseyNumber Int
+  positionEn   String
+  positionTa   String
+  createdAt    DateTime @default(now())
+}
+
+model Tournament {
+  id                 String     @id @default(cuid())
+  nameEn             String
+  nameTa             String
+  sportId            String
+  sport              Sport      @relation(fields: [sportId], references: [id])
+  venueId            String
+  venue              Venue      @relation(fields: [venueId], references: [id])
+  organizerId        String
+  startDate          DateTime
+  endDate            DateTime
+  registrationStatus String     @default("open")
+  status             String     @default("upcoming")
+  entryFee           String
+  prizePool          String
+  rulesEn            String
+  rulesTa            String
+  fixtures           Fixture[]
+  standings          Standing[]
+  createdAt          DateTime   @default(now())
+}
+
+model Fixture {
+  id           String         @id @default(cuid())
+  titleEn      String
+  titleTa      String
+  sportId      String
+  sport        Sport          @relation(fields: [sportId], references: [id])
+  format       String
+  tournamentId String
+  tournament   Tournament     @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  homeTeamId   String
+  homeTeam     Team           @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeamId   String
+  awayTeam     Team           @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  venueId      String
+  venue        Venue          @relation(fields: [venueId], references: [id])
+  districtId   String
+  district     District       @relation(fields: [districtId], references: [id])
+  startsAt     DateTime
+  status       String         @default("upcoming")
+  approved     Boolean        @default(false)
+  score        Score?
+  events       FixtureEvent[]
+  savedBy      SavedFixture[]
+  reminders    Reminder[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([sportId, districtId, status])
+  @@index([startsAt])
+}
+
+model Score {
+  id          String   @id @default(cuid())
+  fixtureId   String   @unique
+  fixture     Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  homeScore   Int      @default(0)
+  awayScore   Int      @default(0)
+  periodLabel String
+  extras      Json?
+  updatedAt   DateTime @updatedAt
+}
+
+model FixtureEvent {
+  id            String   @id @default(cuid())
+  fixtureId     String
+  fixture       Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  minuteOrStage String
+  type          String
+  teamSide      String
+  titleEn       String
+  titleTa       String
+  descriptionEn String
+  descriptionTa String
+  createdAt     DateTime @default(now())
+}
+
+model Standing {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  teamId       String
+  team         Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  played       Int        @default(0)
+  won          Int        @default(0)
+  lost         Int        @default(0)
+  drawn        Int        @default(0)
+  points       Int        @default(0)
+  netMetric    String
+
+  @@unique([tournamentId, teamId])
+}
+
+model SavedFixture {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fixtureId String
+  fixture   Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, fixtureId])
+}
+
+model FollowedTeam {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, teamId])
+}
+
+model FollowedSport {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sportId   String
+  sport     Sport    @relation(fields: [sportId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, sportId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  String
+  titleEn   String
+  titleTa   String
+  bodyEn    String
+  bodyTa    String
+  fixtureId String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Reminder {
+  id                  String   @id @default(cuid())
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fixtureId           String
+  fixture             Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  remindBeforeMinutes Int      @default(60)
+  createdAt           DateTime @default(now())
+
+  @@unique([userId, fixtureId])
+}
+
+model FixtureSubmission {
+  id          String   @id @default(cuid())
+  submittedBy String
+  user        User     @relation(fields: [submittedBy], references: [id], onDelete: Cascade)
+  sportId     String
+  titleEn     String
+  titleTa     String?
+  districtId  String
+  payload     Json
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+}
+
+model MediaAsset {
+  id         String   @id @default(cuid())
+  ownerId    String
+  url        String
+  mimeType   String
+  sizeBytes  Int
+  entityType String
+  entityId   String
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id])
+  action    String
+  target    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+}
+
+model Post {
+  id                 String      @id @default(cuid())
+  type               String
+  authorId           String
+  sportId            String
+  matchLevel         String      @default("local")
+  districtId         String
+  venueId            String?
+  fixtureId          String?
+  titleEn            String
+  titleTa            String
+  contentEn          String
+  contentTa          String
+  mediaUrl           String?
+  startsAt           DateTime?
+  entryFee           String?
+  slotsRemaining     Int?
+  approved           Boolean     @default(false)
+  comments           Comment[]
+  reactions          Reaction[]
+  savedBy            SavedPost[]
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@index([districtId, sportId, matchLevel])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  parentId  String?
+  contentEn String
+  contentTa String
+  createdAt DateTime @default(now())
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  kind      String   // support | interested | attending
+  createdAt DateTime @default(now())
+
+  @@unique([postId, userId, kind])
+}
+
+model SavedPost {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@unique([postId, userId])
+}
+
+model Follow {
+  id         String   @id @default(cuid())
+  followerId String
+  targetType String   // organizer | team | sport | player
+  targetId   String
+  createdAt  DateTime @default(now())
+
+  @@unique([followerId, targetType, targetId])
+}
+
+model Report {
+  id         String   @id @default(cuid())
+  targetType String
+  targetId   String
+  reason     String
+  notes      String?
+  status     String   @default("open")
+  createdAt  DateTime @default(now())
+}

@@ -40,8 +40,8 @@ export const TRANSLATIONS = {
     noSavedTitle: "No saved tournaments",
     noSavedDesc: "Bookmark any notice on the feed to keep it here.",
     browseFeed: "View Feed",
-    phase1Banner: "Sample Fixtures",
-    phase1BannerDesc: "Live database connects next.",
+    phase1Banner: "Preview Listings",
+    phase1BannerDesc: "Listings are being verified with Tamil Nadu organizers.",
   },
   ta: {
     appName: "Arena",
@@ -82,9 +82,11 @@ export const TRANSLATIONS = {
     noSavedTitle: "சேமித்த போட்டிகள் இல்லை",
     noSavedDesc: "போட்டி அறிவிப்பை சேமிக்க புக்மார்க்கைத் தட்டவும்.",
     browseFeed: "போட்டிகள் பார்க்க",
-    phase1Banner: "மாதிரிப் பட்டியல்",
-    phase1BannerDesc: "தரவுத்தளம் அடுத்த கட்டத்தில் இணையும்.",
+    phase1Banner: "முன்னோட்டப் பட்டியல்",
+    phase1BannerDesc: "தமிழ்நாடு அமைப்பாளர்களிடம் விவரங்கள் சரிபார்க்கப்படுகின்றன.",
   },
 } as const satisfies Record<LanguageCode, Record<string, string>>;
 
 export type TranslationKey = keyof typeof TRANSLATIONS.en;
+
+export * from "./i18n/index";
