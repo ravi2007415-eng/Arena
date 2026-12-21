@@ -1,47 +1,36 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import type { FeedPost, MatchLevel, PostType, SportId } from "@/lib/arena-types";
-import { canAccessAdmin, hasPermission } from "@/lib/rbac";
+import type { FeedPost, MatchLevel, SportId } from "@/lib/arena-types";
+import { getSessionUser } from "@/lib/auth-session";
+import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
+import { canAccessAdmin, canAccessOrganizer } from "@/lib/rbac";
 import { getArenaStore } from "@/lib/server-arena-store";
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const store = getArenaStore();
+export async function GET() {
+  const db = await getMongoDb();
+  if (db) {
+    const documents = await db
+      .collection(MONGO_COLLECTIONS.posts)
+      .find({ type: "match", approved: true, isDraft: { $ne: true } }, { sort: { createdAt: -1 }, limit: 100 })
+      .toArray();
+    const data = documents.map((doc) => ({
+      ...doc,
+      id: String(doc.id ?? doc._id ?? ""),
+    })) as unknown as FeedPost[];
+    return NextResponse.json({ ok: true, data });
+  }
 
-  const district = searchParams.get("district") ?? "all";
-  const sport = searchParams.get("sport") ?? "all";
-  const type = searchParams.get("type") ?? "all";
-  const level = searchParams.get("level") ?? "all";
-  const q = (searchParams.get("q") ?? "").trim().toLowerCase();
-
-  const list = store.posts.filter((p) => {
-    if (!p.approved || p.isDraft) return false;
-    if (district !== "all" && district !== "near_me" && p.districtId !== district) return false;
-    if (sport !== "all" && p.sport !== (sport as SportId)) return false;
-    if (level !== "all" && p.matchLevel !== (level as MatchLevel)) return false;
-    if (type !== "all") {
-      if (type === "players" && p.type !== "player_available" && p.type !== "looking_for_players") {
-        return false;
-      } else if (type === "matches" && p.type !== "match") {
-        return false;
-      } else if (type !== "players" && type !== "matches" && p.type !== type) {
-        return false;
-      }
-    }
-    if (q) {
-      const hay = `${p.title.en} ${p.title.ta} ${p.content.en} ${p.content.ta} ${p.authorName.en} ${p.authorName.ta} ${p.districtId} ${p.sport}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  return NextResponse.json({ ok: true, data: list });
+  const data = getArenaStore().posts
+    .filter((post) => post.type === "match" && post.approved && !post.isDraft)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  return NextResponse.json({ ok: true, data });
 }
 
 export async function POST(request: Request) {
-  const roleHeader = request.headers.get("x-arena-role") ?? "viewer";
-  if (!hasPermission(roleHeader as "player" | "organizer" | "admin", "submit:fixture")) {
+  const session = await getSessionUser(request);
+  if (!session || (!canAccessOrganizer(session.role) && !canAccessAdmin(session.role))) {
     return NextResponse.json(
-      { ok: false, error: "Sign in as Player, Organizer, or Admin to publish posts." },
+      { ok: false, error: "Sign in with an organizer account to publish match notices." },
       { status: 403 }
     );
   }
@@ -54,39 +43,46 @@ export async function POST(request: Request) {
     );
   }
 
-  const store = getArenaStore();
-  const isAdmin = canAccessAdmin(roleHeader as "admin");
-  const sport = String(body.sport ?? "volleyball") as SportId;
+  const db = await getMongoDb();
+  if (!db) {
+    return NextResponse.json(
+      { ok: false, error: "The database is unavailable. Your notice was not saved." },
+      { status: 503 }
+    );
+  }
+
+  const isAdmin = canAccessAdmin(session.role);
+  const title = body.titleEn.trim();
   const created: FeedPost = {
-    id: `post-${Date.now()}`,
-    type: (body.type as PostType) ?? "match",
-    authorId: "user-organizer",
-    authorName: {
-      en: String(body.authorName ?? "Arena Member"),
-      ta: String(body.authorName ?? "Arena உறுப்பினர்"),
-    },
-    authorInitials: String(body.authorName ?? "AM").slice(0, 2).toUpperCase(),
+    id: randomUUID(),
+    type: "match",
+    authorId: session.userId,
+    authorName: { en: session.displayName, ta: session.displayName },
+    authorInitials: session.displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR",
     authorRole: "Organizer",
     authorVerified: isAdmin,
-    sport,
-    matchLevel: (body.matchLevel as MatchLevel) ?? "local",
-    districtId: String(body.districtId ?? "chennai"),
+    sport: String(body.sport ?? "other") as SportId,
+    matchLevel: String(body.matchLevel ?? "local") as MatchLevel,
+    districtId: String(body.districtId ?? ""),
     title: {
-      en: body.titleEn.trim(),
-      ta: typeof body.titleTa === "string" && body.titleTa.trim() ? body.titleTa.trim() : body.titleEn.trim(),
+      en: title,
+      ta: typeof body.titleTa === "string" && body.titleTa.trim() ? body.titleTa.trim() : title,
     },
     content: {
-      en: String(body.contentEn ?? body.titleEn),
-      ta: String(body.contentTa ?? body.contentEn ?? body.titleEn),
+      en: typeof body.contentEn === "string" ? body.contentEn : title,
+      ta: typeof body.contentTa === "string" ? body.contentTa : title,
     },
+    mediaUrl: typeof body.mediaUrl === "string" ? body.mediaUrl : undefined,
     supportCount: 0,
-    interestedCount: 0,
-    attendingCount: 0,
     comments: [],
     createdAt: new Date().toISOString(),
     approved: isAdmin,
+    isDraft: false,
   };
 
-  store.posts.unshift(created);
+  await db.collection(MONGO_COLLECTIONS.posts).insertOne({
+    ...created,
+    status: isAdmin ? "approved" : "pending",
+  });
   return NextResponse.json({ ok: true, data: created }, { status: 201 });
 }

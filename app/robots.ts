@@ -16,8 +16,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/en", "/ta", "/en/fixtures", "/ta/fixtures", "/en/sports", "/ta/sports", "/about", "/contact", "/privacy", "/terms"],
-        disallow: ["/admin", "/en/admin", "/ta/admin", "/api/", "/delete-account"],
+        allow: ["/", "/en", "/ta", "/en/explore", "/ta/explore", "/about", "/contact", "/privacy", "/terms"],
+        disallow: ["/admin", "/en/admin", "/ta/admin", "/api/", "/en/profile", "/ta/profile", "/en/post", "/ta/post", "/delete-account"],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

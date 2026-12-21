@@ -5,7 +5,7 @@ import { ContactFormClient } from "@/components/arena/ContactFormClient";
 export const metadata: Metadata = {
   title: "Contact Arena Support | Arena",
   description:
-    "Reach the Arena Tamil Nadu verification, moderation, and grievance support desk.",
+    "Contact Arena about match notices, your account or privacy requests.",
 };
 
 export default function ContactPage() {
@@ -17,7 +17,7 @@ export default function ContactPage() {
             Contact Arena Support
           </h1>
           <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
-            Questions about posting a tournament, verifying an organizer club, correcting fixture details, or filing a DPDP data grievance?
+            Questions about match notices, your account, or a privacy request?
           </p>
         </div>
 

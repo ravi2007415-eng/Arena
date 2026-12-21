@@ -3,10 +3,9 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Arena — Tamil Nadu Sports Hub",
+    name: "Arena Sports Match Notices",
     short_name: "Arena",
-    description:
-      "Discover upcoming local sports tournaments, fixtures, and live scores across all 38 districts of Tamil Nadu.",
+    description: "Find and share sports match notices across Tamil Nadu.",
     lang: "en",
     dir: "ltr",
     start_url: "/en",

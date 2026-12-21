@@ -1,49 +1,25 @@
-import enAdmin from "@/locales/en/admin.json";
 import enCommon from "@/locales/en/common.json";
-import enFixtures from "@/locales/en/fixtures.json";
 import enNavigation from "@/locales/en/navigation.json";
-import enNotifications from "@/locales/en/notifications.json";
 import enSocial from "@/locales/en/social.json";
 import enSports from "@/locales/en/sports.json";
-import enTeams from "@/locales/en/teams.json";
-import enTournaments from "@/locales/en/tournaments.json";
-import enValidation from "@/locales/en/validation.json";
-import taAdmin from "@/locales/ta/admin.json";
 import taCommon from "@/locales/ta/common.json";
-import taFixtures from "@/locales/ta/fixtures.json";
 import taNavigation from "@/locales/ta/navigation.json";
-import taNotifications from "@/locales/ta/notifications.json";
 import taSocial from "@/locales/ta/social.json";
 import taSports from "@/locales/ta/sports.json";
-import taTeams from "@/locales/ta/teams.json";
-import taTournaments from "@/locales/ta/tournaments.json";
-import taValidation from "@/locales/ta/validation.json";
 import type { Locale, LocalizedText } from "@/lib/arena-types";
 
 export const DICTIONARIES = {
   en: {
     common: enCommon,
     navigation: enNavigation,
-    fixtures: enFixtures,
     sports: enSports,
-    teams: enTeams,
-    tournaments: enTournaments,
-    notifications: enNotifications,
     social: enSocial,
-    validation: enValidation,
-    admin: enAdmin,
   },
   ta: {
     common: taCommon,
     navigation: taNavigation,
-    fixtures: taFixtures,
     sports: taSports,
-    teams: taTeams,
-    tournaments: taTournaments,
-    notifications: taNotifications,
     social: taSocial,
-    validation: taValidation,
-    admin: taAdmin,
   },
 } as const;
 

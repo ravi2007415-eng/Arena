@@ -41,15 +41,15 @@ export default function OpenGraphImage() {
             A
           </div>
           <span style={{ fontSize: "34px", fontWeight: 700, letterSpacing: "1px" }}>
-            ARENA • TAMIL NADU
+            ARENA SPORTS MATCH NOTICES
           </span>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div style={{ fontSize: "58px", fontWeight: 800, lineHeight: 1.1 }}>
-            Discover Local Sports Tournaments &amp; Live Scores
+            Find a local sports match notice
           </div>
-          <div style={{ fontSize: "26px", color: "#2FB373", fontWeight: 600 }}>
+          <div style={{ fontSize: "26px", color: "#1F5C42", fontWeight: 600 }}>
             Volleyball • Cricket • Football • Kabaddi • Athletics • Badminton • All 38 Districts
           </div>
         </div>
@@ -67,7 +67,7 @@ export default function OpenGraphImage() {
         >
           <span>English &amp; தமிழ்</span>
           <span style={{ color: "#FF7588", fontWeight: 700 }}>
-            Verified District Fixtures
+            Verified Sports Match Notices
           </span>
         </div>
       </div>

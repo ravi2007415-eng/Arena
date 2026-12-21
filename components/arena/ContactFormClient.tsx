@@ -110,7 +110,7 @@ export function ContactFormClient() {
               className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
             >
               <option>Organizer verification</option>
-              <option>Correction to tournament date or venue</option>
+              <option>Correction to a match notice</option>
               <option>Safety / misleading listing report</option>
               <option>Privacy or data grievance (DPDP)</option>
             </select>
@@ -126,7 +126,7 @@ export function ContactFormClient() {
               rows={4}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Include tournament name, district, and details..."
+              placeholder="Include the match notice title, district, and details..."
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-sm"
             />
           </div>

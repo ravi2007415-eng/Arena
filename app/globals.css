@@ -81,74 +81,34 @@ h1, h2, h3, h4 {
   scrollbar-width: none;
 }
 
-@keyframes arenaLivePulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(1.25);
-  }
-}
-
-@keyframes arenaScorePop {
+@keyframes arenaLikePop {
   0% {
-    transform: scale(0.92);
-    opacity: 0.65;
+    scale: 0.35;
+    opacity: 0;
   }
-  55% {
-    transform: scale(1.08);
+  28% {
+    scale: 1.18;
+    opacity: 1;
+  }
+  70% {
+    scale: 1;
     opacity: 1;
   }
   100% {
-    transform: scale(1);
-    opacity: 1;
+    scale: 0.92;
+    opacity: 0;
   }
 }
 
-@keyframes arenaFloat {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-
-@keyframes arenaSpinSlow {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.animate-live-dot {
-  animation: arenaLivePulse 1.6s var(--ease-standard) infinite;
-}
-
-.animate-score-pop {
-  animation: arenaScorePop var(--duration-slow) var(--ease-emphasized);
-}
-
-.animate-sport-float {
-  animation: arenaFloat 4.2s var(--ease-standard) infinite;
-}
-
-.animate-sport-spin {
-  animation: arenaSpinSlow 18s linear infinite;
+.arena-like-burst {
+  animation: arenaLikePop 680ms var(--ease-emphasized) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .animate-live-dot,
-  .animate-score-pop,
-  .animate-sport-float,
-  .animate-sport-spin {
+  .arena-like-burst {
     animation: none !important;
   }
   *, *::before, *::after {

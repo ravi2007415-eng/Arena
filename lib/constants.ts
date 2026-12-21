@@ -1,20 +1,3 @@
-import type { SportType } from "./types";
-
-export const SPORTS: {
-  id: SportType;
-  labelEn: string;
-  labelTa: string;
-}[] = [
-  { id: "Volleyball", labelEn: "Volleyball", labelTa: "கைப்பந்து" },
-  { id: "Cricket", labelEn: "Cricket", labelTa: "கிரிக்கெட்" },
-  { id: "Football", labelEn: "Football", labelTa: "கால்பந்து" },
-  { id: "Kabaddi", labelEn: "Kabaddi", labelTa: "கபடி" },
-  { id: "Athletics", labelEn: "Athletics", labelTa: "தடகளம்" },
-  { id: "Basketball", labelEn: "Basketball", labelTa: "கூடைப்பந்து" },
-  { id: "Badminton", labelEn: "Badminton", labelTa: "பேட்மிண்டன்" },
-  { id: "Other", labelEn: "Other", labelTa: "பிற" },
-];
-
 export interface DistrictInfo {
   name: string;
   nameTa: string;
@@ -23,7 +6,6 @@ export interface DistrictInfo {
 }
 
 // All 38 districts of Tamil Nadu with approximate headquarters coordinates
-// Used for free client-side "Near Me" sorting when the athlete allows location.
 export const TAMIL_NADU_DISTRICTS: DistrictInfo[] = [
   { name: "Ariyalur", nameTa: "அரியலூர்", lat: 11.1401, lng: 79.0786 },
   { name: "Chengalpattu", nameTa: "செங்கல்பட்டு", lat: 12.6921, lng: 79.976 },
@@ -65,19 +47,3 @@ export const TAMIL_NADU_DISTRICTS: DistrictInfo[] = [
   { name: "Virudhunagar", nameTa: "விருதுநகர்", lat: 9.568, lng: 77.9624 },
 ];
 
-export const DISTRICT_NAMES = TAMIL_NADU_DISTRICTS.map((d) => d.name);
-
-export const REPORT_REASONS = [
-  "Fake or misleading tournament details",
-  "Wrong dates, venue, or entry fee",
-  "Duplicate notice",
-  "Spam or inappropriate poster",
-  "Tournament cancelled by organizer",
-] as const;
-
-export const MAX_POSTER_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
-export const ALLOWED_POSTER_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;

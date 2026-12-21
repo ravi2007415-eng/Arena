@@ -14,7 +14,6 @@ export async function POST(request: Request) {
     password?: string;
     displayName?: string;
     phone?: string;
-    accountType?: string;
   } | null;
 
   const email = (body?.email ?? "").trim().toLowerCase();
@@ -30,7 +29,7 @@ export async function POST(request: Request) {
   }
 
   // Never allow client self-assignment of admin/super_admin roles
-  const role = body?.accountType === "organizer" ? "organizer" : "player";
+  const role = "organizer" as const;
   const userId = crypto.randomUUID();
   const passwordHash = hashPassword(password);
   const createdAt = new Date().toISOString();

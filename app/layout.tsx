@@ -34,11 +34,10 @@ const SITE_URL =
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Arena — Tamil Nadu Sports Hub",
+    default: "Arena Sports Match Notices",
     template: "%s",
   },
-  description:
-    "Discover upcoming sports tournaments, live scores, teams, and nearby venues across all 38 districts of Tamil Nadu.",
+  description: "Find and share sports match notices across Tamil Nadu.",
   manifest: "/manifest.webmanifest",
   alternates: {
     canonical: "/",
@@ -46,21 +45,19 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Arena",
-    title: "Arena — Tamil Nadu Sports Hub",
-    description:
-      "Discover upcoming sports tournaments, live scores, and local sports updates across Tamil Nadu.",
+    title: "Arena Sports Match Notices",
+  description: "Find and share sports match notices across Tamil Nadu.",
     url: SITE_URL,
   },
   twitter: {
     card: "summary_large_image",
-    title: "Arena — Tamil Nadu Sports Hub",
-    description:
-      "Discover upcoming sports tournaments, live scores, and local sports updates across Tamil Nadu.",
+    title: "Arena Sports Match Notices",
+  description: "Find and share sports match notices across Tamil Nadu.",
   },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Arena",
+    title: "Arena Sports Match Notices",
   },
 };
 

@@ -1,26 +1,4 @@
-import {
-  DISTRICTS_SEED,
-  FIXTURES_SEED,
-  INITIAL_AUDIT_LOGS,
-  NOTIFICATIONS_SEED,
-  PLAYERS_SEED,
-  POSTS_SEED,
-  TEAMS_SEED,
-  TOURNAMENTS_SEED,
-  VENUES_SEED,
-} from "./arena-seed";
-import type {
-  ArenaTournament,
-  AuditLogItem,
-  FeedPost,
-  Fixture,
-  NotificationItem,
-  PlayerListing,
-  ReportItem,
-  Team,
-  UserRole,
-  Venue,
-} from "./arena-types";
+import type { FeedPost, ReportItem, UserRole } from "./arena-types";
 
 export interface StoredUserRecord {
   id: string;
@@ -50,51 +28,27 @@ export interface StoredContactMessage {
   createdAt: string;
 }
 
-export interface StoredBlockRecord {
-  id: string;
-  userId: string;
-  targetType: "post" | "tournament" | "organizer";
-  targetId: string;
-  createdAt: string;
-}
-
 interface ArenaMemoryStore {
-  fixtures: Fixture[];
   posts: FeedPost[];
-  players: PlayerListing[];
-  teams: Team[];
-  tournaments: ArenaTournament[];
-  venues: Venue[];
-  notifications: NotificationItem[];
-  auditLogs: AuditLogItem[];
   reports: ReportItem[];
   deletionRequests: StoredDeletionRequest[];
   contactMessages: StoredContactMessage[];
   savedByUser: Record<string, string[]>;
-  blocks: StoredBlockRecord[];
   serverUsers: StoredUserRecord[];
 }
 
 function createInitialStore(): ArenaMemoryStore {
   return {
-    fixtures: structuredClone(FIXTURES_SEED),
-    posts: structuredClone(POSTS_SEED),
-    players: structuredClone(PLAYERS_SEED),
-    teams: structuredClone(TEAMS_SEED),
-    tournaments: structuredClone(TOURNAMENTS_SEED),
-    venues: structuredClone(VENUES_SEED),
-    notifications: structuredClone(NOTIFICATIONS_SEED),
-    auditLogs: structuredClone(INITIAL_AUDIT_LOGS),
+    posts: [],
     reports: [],
     deletionRequests: [],
     contactMessages: [],
     savedByUser: {},
-    blocks: [],
     serverUsers: [],
   };
 }
 
-let store: ArenaMemoryStore = createInitialStore();
+let store = createInitialStore();
 
 export function getArenaStore(): ArenaMemoryStore {
   return store;
@@ -104,5 +58,3 @@ export function resetArenaStore(): ArenaMemoryStore {
   store = createInitialStore();
   return store;
 }
-
-export { DISTRICTS_SEED };

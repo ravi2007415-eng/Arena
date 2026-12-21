@@ -152,8 +152,7 @@ export async function getDatabaseStatus() {
     }
   }
 
-  let message =
-    "Waiting for MONGODB_URI in .env.local. Running in Demo Mode.";
+  let message = "MongoDB is not configured. Database-backed actions are unavailable.";
   if (connected) {
     message = "Connected to MongoDB Atlas and database is ready.";
   } else if (configured && !driverInstalled) {
@@ -168,7 +167,6 @@ export async function getDatabaseStatus() {
     configured,
     driverInstalled,
     ready: connected,
-    demoMode: !connected,
     message,
   };
 }

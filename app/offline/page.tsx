@@ -9,28 +9,15 @@ export const metadata: Metadata = {
 
 export default function OfflinePage() {
   return (
-    <main className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-4 py-12 text-center">
-      <div className="w-full space-y-4 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8">
-        <WifiOff className="mx-auto h-10 w-10 text-[var(--accent-crimson-text)]" aria-hidden="true" />
-        <h1 className="text-xl font-bold text-[var(--foreground)]">You are offline</h1>
-        <p className="text-sm text-[var(--muted)]">
-          Check your mobile data or Wi-Fi connection. Your saved fixtures remain accessible locally once loaded.
-        </p>
-        <div className="flex justify-center gap-3 pt-2">
-          <Link
-            href="/en"
-            className="inline-flex min-h-[44px] items-center rounded-xl bg-[#1F5C42] px-4 text-sm font-bold text-[#F4F1EA]"
-          >
-            Try Home
-          </Link>
-          <Link
-            href="/en/saved"
-            className="inline-flex min-h-[44px] items-center rounded-xl border border-[var(--border)] px-4 text-sm font-semibold"
-          >
-            View Saved
-          </Link>
-        </div>
-      </div>
+    <main className="flex min-h-[70vh] flex-col items-center justify-center px-4 py-12 text-center">
+      <WifiOff className="h-9 w-9 text-[var(--muted)]" aria-hidden="true" />
+      <h1 className="mt-4 text-xl font-semibold">You are offline</h1>
+      <p className="mt-2 max-w-sm text-sm text-[var(--muted)]">
+        Check your mobile data or Wi-Fi connection, then try the match notice feed again.
+      </p>
+      <Link href="/en" className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA]">
+        Try Arena again
+      </Link>
     </main>
   );
 }

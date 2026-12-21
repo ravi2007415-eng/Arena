@@ -9,7 +9,7 @@ export default function DeleteAccountPage() {
   const { showToast, deleteCurrentUserAccount, currentUser } = useArena();
 
   const [identifier, setIdentifier] = useState("");
-  const [reason, setReason] = useState("No longer organizing tournaments");
+  const [reason, setReason] = useState("No longer need the account");
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -79,7 +79,7 @@ export default function DeleteAccountPage() {
           </p>
           <ul className="list-disc space-y-1 pl-5 text-[var(--muted)]">
             <li>Your organizer login account and profile (name, email, phone).</li>
-            <li>All tournament notices and uploaded poster images you created.</li>
+            <li>Match notices and poster images associated with your account.</li>
           </ul>
           <p className="text-xs text-[var(--muted)]">
             Theme and language preferences stay local to your browser and can be cleared anytime.
@@ -95,7 +95,7 @@ export default function DeleteAccountPage() {
             <div>
               <p className="font-bold">Deletion request queued (Ref: {referenceId})</p>
               <p className="mt-1 text-xs text-[var(--muted)]">
-                Your request for <strong>{identifier}</strong> has been logged. Signed-in accounts are removed immediately, and verified web requests are permanently erased within 7 days under India DPDP guidelines.
+                Your request for <strong>{identifier}</strong> has been recorded for review. Arena will follow up before account or notice data is removed.
               </p>
             </div>
           </div>
@@ -129,7 +129,7 @@ export default function DeleteAccountPage() {
                 onChange={(e) => setReason(e.target.value)}
                 className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)]"
               >
-                <option>No longer organizing tournaments</option>
+                <option>No longer need the account</option>
                 <option>Created a duplicate account</option>
                 <option>Privacy concerns</option>
                 <option>Other</option>
@@ -144,7 +144,7 @@ export default function DeleteAccountPage() {
                 className="mt-0.5 h-4 w-4 shrink-0 accent-[#C8102E]"
               />
               <span>
-                I understand this permanently deletes my account, profile, and tournament posters and cannot be undone.
+                I understand this submits a request to remove my account, profile, and match notice posters.
               </span>
             </label>
 

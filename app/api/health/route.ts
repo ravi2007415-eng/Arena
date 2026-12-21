@@ -13,7 +13,6 @@ export async function GET() {
       mongoConfigured: dbStatus.configured,
       driverInstalled: dbStatus.driverInstalled,
       databaseReady: dbStatus.ready,
-      demoMode: dbStatus.demoMode,
       message: dbStatus.message,
     },
     { status: 200 }
