@@ -1,12 +1,26 @@
 import { NextResponse } from "next/server";
 import {
   createSessionToken,
+  isSessionSecretConfigured,
   SESSION_COOKIE_NAME,
+  sessionCookieOptions,
   verifyPassword,
 } from "@/lib/auth-session";
 import type { UserRole } from "@/lib/arena-types";
-import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { getArenaStore } from "@/lib/server-arena-store";
+import { normalizeEmail, PROFILE_EMAIL_COLLATION } from "@/lib/auth-identifiers";
+import { areProfileIdentifierIndexesReady, getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
+
+function unavailable() {
+  return NextResponse.json(
+    { ok: false, error: "Account storage is temporarily unavailable. Please try again." },
+    { status: 503 }
+  );
+}
+
+function safeRole(value: unknown): UserRole {
+  const roles: UserRole[] = ["viewer", "player", "organizer", "team_manager", "referee", "admin", "super_admin"];
+  return roles.includes(value as UserRole) ? value as UserRole : "viewer";
+}
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
@@ -14,70 +28,59 @@ export async function POST(request: Request) {
     password?: string;
   } | null;
 
-  const email = (body?.email ?? "").trim().toLowerCase();
+  const email = normalizeEmail(body?.email ?? "");
   const password = body?.password ?? "";
-
   if (!email || !password) {
     return NextResponse.json(
       { ok: false, error: "Email and password are required." },
       { status: 400 }
     );
   }
-
-  const db = await getMongoDb();
-  let found: {
-    id: string;
-    email: string;
-    displayName: string;
-    role: UserRole;
-    passwordHash: string;
-  } | null = null;
-
-  if (db) {
-    const doc = await db.collection(MONGO_COLLECTIONS.profiles).findOne({ email });
-    if (doc && typeof doc.passwordHash === "string") {
-      found = {
-        id: String(doc.id ?? doc._id),
-        email: String(doc.email),
-        displayName: String(doc.displayName ?? email),
-        role: (doc.role as UserRole) ?? "player",
-        passwordHash: doc.passwordHash,
-      };
-    }
-  } else {
-    const u = getArenaStore().serverUsers.find((item) => item.email === email);
-    if (u) found = u;
-  }
-
-  if (!found || !verifyPassword(password, found.passwordHash)) {
+  if (!isSessionSecretConfigured()) {
     return NextResponse.json(
-      { ok: false, error: "Invalid email or password." },
-      { status: 401 }
+      { ok: false, error: "Authentication is not configured. Please try again later." },
+      { status: 503 }
     );
   }
 
-  const token = createSessionToken({
-    userId: found.id,
-    email: found.email,
-    role: found.role,
-    displayName: found.displayName,
-  });
+  const db = await getMongoDb();
+  if (!db) return unavailable();
+  if (!(await areProfileIdentifierIndexesReady(db))) {
+    return NextResponse.json(
+      { ok: false, error: "Account storage is not ready. Please try again later." },
+      { status: 503 }
+    );
+  }
 
-  const response = NextResponse.json({
-    ok: true,
-    user: {
-      userId: found.id,
-      email: found.email,
-      role: found.role,
-      displayName: found.displayName,
-    },
-  });
-  response.cookies.set(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 7,
-  });
-  return response;
+  try {
+    const profile = await db
+      .collection(MONGO_COLLECTIONS.profiles)
+      .findOne({ email }, { collation: PROFILE_EMAIL_COLLATION });
+    if (
+      !profile ||
+      profile.suspended === true ||
+      typeof profile.passwordHash !== "string" ||
+      !verifyPassword(password, profile.passwordHash)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid email or password." },
+        { status: 401 }
+      );
+    }
+
+    const userId = String(profile.id ?? profile._id ?? "");
+    if (!userId) return NextResponse.json({ ok: false, error: "Invalid email or password." }, { status: 401 });
+
+    const role = safeRole(profile.role);
+    const displayName = String(profile.displayName ?? email);
+    const token = createSessionToken({ userId });
+    const response = NextResponse.json({
+      ok: true,
+      user: { userId, email: String(profile.email ?? email), role, displayName },
+    });
+    response.cookies.set(SESSION_COOKIE_NAME, token, sessionCookieOptions());
+    return response;
+  } catch {
+    return unavailable();
+  }
 }

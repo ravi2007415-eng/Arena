@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { getArenaStore } from "@/lib/server-arena-store";
+import { storageUnavailableResponse } from "@/lib/api-errors";
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
@@ -32,10 +32,11 @@ export async function POST(request: Request) {
   };
 
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("Your deletion request was not saved.");
+  try {
     await db.collection(MONGO_COLLECTIONS.deletionRequests).insertOne(record);
-  } else {
-    getArenaStore().deletionRequests.unshift(record);
+  } catch {
+    return storageUnavailableResponse("Your deletion request was not saved.");
   }
 
   return NextResponse.json({ ok: true, id, status: "pending" }, { status: 201 });

@@ -1,36 +1,62 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { FeedPost, MatchLevel, SportId } from "@/lib/arena-types";
-import { getSessionUser } from "@/lib/auth-session";
+import { getSessionUser, SessionStorageUnavailableError, type SessionPayload } from "@/lib/auth-session";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { canAccessAdmin, canAccessOrganizer } from "@/lib/rbac";
-import { getArenaStore } from "@/lib/server-arena-store";
+import { storageUnavailableResponse } from "@/lib/api-errors";
 
-export async function GET() {
+export async function GET(request: Request) {
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("Match notices are temporarily unavailable. No data was changed.");
+
+  const url = new URL(request.url);
+  const authorId = url.searchParams.get("authorId")?.trim() ?? "";
+  const filter: Record<string, unknown> = { type: "match", approved: true, isDraft: { $ne: true } };
+  if (authorId) {
+    filter.authorId = authorId;
+    try {
+      const session = await getSessionUser(request);
+      if (session?.userId === authorId) delete filter.approved;
+    } catch {
+      // Keep the approved-only filter when the session cannot be read.
+    }
+  }
+
+  try {
     const documents = await db
       .collection(MONGO_COLLECTIONS.posts)
-      .find({ type: "match", approved: true, isDraft: { $ne: true } }, { sort: { createdAt: -1 }, limit: 100 })
+      .find(filter, { sort: { createdAt: -1 }, limit: 100 })
       .toArray();
     const data = documents.map((doc) => ({
       ...doc,
       id: String(doc.id ?? doc._id ?? ""),
     })) as unknown as FeedPost[];
     return NextResponse.json({ ok: true, data });
+  } catch {
+    return storageUnavailableResponse("Match notices are temporarily unavailable. No data was changed.");
   }
-
-  const data = getArenaStore().posts
-    .filter((post) => post.type === "match" && post.approved && !post.isDraft)
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  return NextResponse.json({ ok: true, data });
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionUser(request);
-  if (!session || (!canAccessOrganizer(session.role) && !canAccessAdmin(session.role))) {
+  let session: SessionPayload | null;
+  try {
+    session = await getSessionUser(request);
+  } catch (error) {
+    if (error instanceof SessionStorageUnavailableError) {
+      return storageUnavailableResponse("Account storage is temporarily unavailable.");
+    }
+    return storageUnavailableResponse();
+  }
+  if (!session) {
     return NextResponse.json(
       { ok: false, error: "Sign in with an organizer account to publish match notices." },
+      { status: 401 }
+    );
+  }
+  if (!canAccessOrganizer(session.role) && !canAccessAdmin(session.role)) {
+    return NextResponse.json(
+      { ok: false, error: "An organizer account is required to publish match notices." },
       { status: 403 }
     );
   }
@@ -72,7 +98,19 @@ export async function POST(request: Request) {
       en: typeof body.contentEn === "string" ? body.contentEn : title,
       ta: typeof body.contentTa === "string" ? body.contentTa : title,
     },
-    mediaUrl: typeof body.mediaUrl === "string" ? body.mediaUrl : undefined,
+    mediaUrl: typeof body.mediaUrl === "string" && /^https?:\/\//i.test(body.mediaUrl.trim())
+      ? body.mediaUrl.trim()
+      : undefined,
+    date: typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : undefined,
+    time: typeof body.time === "string" && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined,
+    entryFee: typeof body.entryFeeEn === "string" && body.entryFeeEn.trim()
+      ? {
+          en: body.entryFeeEn.trim(),
+          ta: typeof body.entryFeeTa === "string" && body.entryFeeTa.trim()
+            ? body.entryFeeTa.trim()
+            : body.entryFeeEn.trim(),
+        }
+      : undefined,
     supportCount: 0,
     comments: [],
     createdAt: new Date().toISOString(),
@@ -80,9 +118,13 @@ export async function POST(request: Request) {
     isDraft: false,
   };
 
-  await db.collection(MONGO_COLLECTIONS.posts).insertOne({
-    ...created,
-    status: isAdmin ? "approved" : "pending",
-  });
+  try {
+    await db.collection(MONGO_COLLECTIONS.posts).insertOne({
+      ...created,
+      status: isAdmin ? "approved" : "pending",
+    });
+  } catch {
+    return storageUnavailableResponse("The notice was not saved. Please try again later.");
+  }
   return NextResponse.json({ ok: true, data: created }, { status: 201 });
 }

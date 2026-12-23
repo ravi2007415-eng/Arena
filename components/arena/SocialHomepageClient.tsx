@@ -9,6 +9,7 @@ import { SPORT_IDS } from "@/lib/sport-themes";
 import { useArena } from "../ArenaProvider";
 import { HomeFeedPostCard } from "./HomeFeedPostCard";
 import { SportGlyph } from "./SportGraphics";
+import { StoryBar } from "./StoryBar";
 
 const PAGE_SIZE = 5;
 
@@ -188,6 +189,8 @@ export function SocialHomepageClient() {
           </div>
         </div>
       </div>
+
+      <StoryBar />
 
       {shownPosts.length > 0 ? (
         <div className="divide-y divide-[var(--border)]">

@@ -12,7 +12,9 @@ import {
   Moon,
   MoreHorizontal,
   Search,
+  Send,
   Settings2,
+  ShieldCheck,
   Sun,
   UserRound,
 } from "lucide-react";
@@ -25,7 +27,7 @@ import { ToastContainer } from "./ToastContainer";
 type IconComponent = typeof Home;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { locale, setLocale, t, theme, toggleTheme, isOffline } = useArena();
+  const { locale, setLocale, t, theme, toggleTheme, isOffline, currentUser } = useArena();
   const pathname = usePathname() ?? `/${locale}`;
   const router = useRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -82,6 +84,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="space-y-1" aria-label="Primary navigation">
           {navItems.map((item) => renderNavLink(item))}
+          <Link
+            href={`/${locale}/messages`}
+            aria-current={isActive("/messages") ? "page" : undefined}
+            className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors ${isActive("/messages") ? "font-semibold text-[var(--foreground)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"}`}
+          >
+            <Send className="h-[21px] w-[21px] shrink-0" strokeWidth={isActive("/messages") ? 2.5 : 1.8} />
+            <span>{locale === "ta" ? "செய்திகள்" : "Messages"}</span>
+          </Link>
         </nav>
 
         <div className="relative mt-auto border-t border-[var(--border)] pt-4">
@@ -109,8 +119,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 {theme === "dark" ? t("common.lightMode") : t("common.darkMode")}
               </button>
-              <Link href={`/${locale}/profile`} onClick={() => setSettingsOpen(false)} className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[var(--surface-elevated)]">
+              <Link href={`/${locale}/settings`} onClick={() => setSettingsOpen(false)} className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[var(--surface-elevated)]">
                 <Settings2 className="h-4 w-4" />
+                {t("navigation.settings")}
+              </Link>
+              {currentUser && (currentUser.role === "admin" || currentUser.role === "super_admin") && (
+                <Link href={`/${locale}/admin`} onClick={() => setSettingsOpen(false)} className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[var(--surface-elevated)]">
+                  <ShieldCheck className="h-4 w-4" />
+                  {locale === "ta" ? "நிர்வாகம்" : "Admin"}
+                </Link>
+              )}
+              <Link href={`/${locale}/profile`} onClick={() => setSettingsOpen(false)} className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[var(--surface-elevated)]">
+                <UserRound className="h-4 w-4" />
                 {t("navigation.profile")}
               </Link>
             </div>
@@ -124,6 +144,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="font-display text-lg font-bold tracking-tight">Arena</span>
         </Link>
         <div className="flex items-center gap-1">
+          <Link href={`/${locale}/messages`} aria-label={locale === "ta" ? "செய்திகள்" : "Messages"} className="flex h-11 w-11 items-center justify-center text-[var(--foreground)]">
+            <Send className="h-5 w-5" strokeWidth={1.8} />
+          </Link>
           <Link href={`/${locale}/explore`} aria-label={t("common.search")} className="flex h-11 w-11 items-center justify-center text-[var(--foreground)]">
             <Search className="h-5 w-5" strokeWidth={1.8} />
           </Link>
@@ -149,6 +172,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               {theme === "dark" ? t("common.lightMode") : t("common.darkMode")}
             </button>
+            <Link href={`/${locale}/settings`} onClick={() => setSettingsOpen(false)} className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[var(--surface-elevated)]">
+              <Settings2 className="h-4 w-4" />
+              {t("navigation.settings")}
+            </Link>
+            {currentUser && (currentUser.role === "admin" || currentUser.role === "super_admin") && (
+              <Link href={`/${locale}/admin`} onClick={() => setSettingsOpen(false)} className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[var(--surface-elevated)]">
+                <ShieldCheck className="h-4 w-4" />
+                {locale === "ta" ? "நிர்வாகம்" : "Admin"}
+              </Link>
+            )}
           </div>
         )}
       </header>

@@ -1,36 +1,47 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth-session";
+import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
+import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { getArenaStore } from "@/lib/server-arena-store";
+
+async function readSession(request: Request) {
+  try {
+    return { session: await getSessionUser(request), unavailable: false as const };
+  } catch (error) {
+    if (error instanceof SessionStorageUnavailableError) {
+      return { session: null, unavailable: true as const };
+    }
+    return { session: null, unavailable: true as const };
+  }
+}
 
 export async function GET(request: Request) {
-  const session = await getSessionUser(request);
+  const { session, unavailable } = await readSession(request);
+  if (unavailable) return storageUnavailableResponse("Account storage is temporarily unavailable.");
   if (!session) {
-    return NextResponse.json({ ok: true, items: [], source: "local" });
+    return NextResponse.json({ ok: false, error: "Sign in to view saved notices." }, { status: 401 });
   }
 
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("Saved notices are temporarily unavailable.");
+
+  try {
     const docs = await db
       .collection(MONGO_COLLECTIONS.savedItems)
       .find({ userId: session.userId })
       .toArray();
     return NextResponse.json({
       ok: true,
-      items: docs.map((d) => String(d.itemId)),
+      items: docs.map((doc) => String(doc.itemId)),
       source: "mongodb",
     });
+  } catch {
+    return storageUnavailableResponse("Saved notices are temporarily unavailable.");
   }
-
-  return NextResponse.json({
-    ok: true,
-    items: getArenaStore().savedByUser[session.userId] ?? [],
-    source: "memory",
-  });
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionUser(request);
+  const { session, unavailable } = await readSession(request);
+  if (unavailable) return storageUnavailableResponse("Account storage is temporarily unavailable.");
   if (!session) {
     return NextResponse.json(
       { ok: false, error: "Sign in to sync saved items across devices." },
@@ -42,19 +53,19 @@ export async function POST(request: Request) {
     itemId?: string;
     action?: "save" | "unsave";
   } | null;
-
-  if (!body?.itemId) {
-    return NextResponse.json({ ok: false, error: "itemId required." }, { status: 400 });
+  if (!body?.itemId || !["save", "unsave", undefined].includes(body.action)) {
+    return NextResponse.json({ ok: false, error: "A valid itemId and action are required." }, { status: 400 });
   }
 
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("The saved notice was not changed.");
+
+  try {
+    const collection = db.collection(MONGO_COLLECTIONS.savedItems);
     if (body.action === "unsave") {
-      await db
-        .collection(MONGO_COLLECTIONS.savedItems)
-        .deleteOne({ userId: session.userId, itemId: body.itemId });
+      await collection.deleteOne({ userId: session.userId, itemId: body.itemId });
     } else {
-      await db.collection(MONGO_COLLECTIONS.savedItems).updateOne(
+      await collection.updateOne(
         { userId: session.userId, itemId: body.itemId },
         {
           $set: {
@@ -67,16 +78,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.json({ ok: true });
+  } catch {
+    return storageUnavailableResponse("The saved notice was not changed.");
   }
-
-  const store = getArenaStore();
-  const list = store.savedByUser[session.userId] ?? [];
-  store.savedByUser[session.userId] =
-    body.action === "unsave"
-      ? list.filter((id) => id !== body.itemId)
-      : list.includes(body.itemId)
-      ? list
-      : [body.itemId, ...list];
-
-  return NextResponse.json({ ok: true });
 }

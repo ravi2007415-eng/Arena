@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { getArenaStore } from "@/lib/server-arena-store";
+import { storageUnavailableResponse } from "@/lib/api-errors";
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
@@ -34,10 +34,11 @@ export async function POST(request: Request) {
   };
 
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("Your message was not saved. Please try again later.");
+  try {
     await db.collection(MONGO_COLLECTIONS.contactMessages).insertOne(doc);
-  } else {
-    getArenaStore().contactMessages.unshift(doc);
+  } catch {
+    return storageUnavailableResponse("Your message was not saved. Please try again later.");
   }
 
   return NextResponse.json({ ok: true, referenceId }, { status: 201 });

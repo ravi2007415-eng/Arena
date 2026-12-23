@@ -50,7 +50,7 @@ test("Live routes and read-only API surface render without writing data", async 
   let reachable = false;
   try {
     const response = await fetch(`${BASE_URL}/api/health`);
-    reachable = response.ok;
+    reachable = response.status === 200 || response.status === 503;
   } catch {
     reachable = false;
   }
@@ -65,26 +65,33 @@ test("Live routes and read-only API surface render without writing data", async 
   }
 
   const postsResponse = await fetch(`${BASE_URL}/api/posts`);
-  assert.equal(postsResponse.status, 200);
+  assert.ok([200, 503].includes(postsResponse.status));
   const postsPayload = await postsResponse.json();
-  assert.equal(postsPayload.ok, true);
-  assert.ok(Array.isArray(postsPayload.data));
-  assert.ok(postsPayload.data.every((post) => post.type === "match" && post.approved && !post.isDraft));
+  if (postsResponse.status === 200) {
+    assert.equal(postsPayload.ok, true);
+    assert.ok(Array.isArray(postsPayload.data));
+    assert.ok(postsPayload.data.every((post) => post.type === "match" && post.approved && !post.isDraft));
+  } else {
+    assert.equal(postsPayload.ok, false, "Unavailable storage must not look like a successful empty feed");
+  }
 
   const unauthenticatedPublish = await fetch(`${BASE_URL}/api/posts`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-arena-role": "organizer" },
     body: JSON.stringify({ titleEn: "This should not be published" }),
   });
-  assert.equal(unauthenticatedPublish.status, 403, "Client-supplied roles must not authorize publishing");
+  assert.equal(unauthenticatedPublish.status, 401, "Client-supplied roles must not authorize publishing");
 
   for (const obsoleteRoute of ["/en/nearby", "/en/live", "/en/fixtures", "/en/teams", "/en/players", "/en/referee", "/en/tournaments", "/en/venues"]) {
     const response = await fetch(`${BASE_URL}${obsoleteRoute}`);
     assert.equal(response.status, 404, `Expected removed route ${obsoleteRoute} to be unavailable`);
   }
 
-  for (const obsoleteApi of ["/api/notifications", "/api/feed", "/api/blocks", "/api/posts/test/react", "/api/posts/test/comment"]) {
+  for (const obsoleteApi of ["/api/feed", "/api/blocks"]) {
     const response = await fetch(`${BASE_URL}${obsoleteApi}`);
     assert.equal(response.status, 404, `Expected removed API ${obsoleteApi} to be unavailable`);
   }
+
+  const methodOnlyRoute = await fetch(`${BASE_URL}/api/posts/test/react`);
+  assert.equal(methodOnlyRoute.status, 405, "Expected react route to reject GET");
 });

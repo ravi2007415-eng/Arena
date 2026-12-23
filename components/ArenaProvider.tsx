@@ -59,11 +59,13 @@ interface ArenaContextValue {
   followedOrganizerIds: string[];
   toggleFollowOrganizer: (organizerId: string) => void;
   supportedPostIds: string[];
-  togglePostReaction: (postId: string, kind: "support") => void;
+  postLikeCounts: Record<string, number>;
+  togglePostReaction: (postId: string, baseCount: number) => void;
   savedPostIds: string[];
   toggleSavePost: (postId: string) => void;
   postCommentsById: Record<string, PostComment[]>;
   addPostComment: (postId: string, content: string) => void;
+  loadPostComments: (postId: string) => void;
   submitReport: (report: ReportSubmission) => void;
   toasts: ToastItem[];
   showToast: (toast: Omit<ToastItem, "id">) => void;
@@ -124,6 +126,7 @@ export function ArenaProvider({
   const [currentUser, setCurrentUser] = useState<ArenaUser | null>(null);
   const [followedOrganizerIds, setFollowedOrganizerIds] = useState<string[]>([]);
   const [supportedPostIds, setSupportedPostIds] = useState<string[]>([]);
+  const [postLikeCounts, setPostLikeCounts] = useState<Record<string, number>>({});
   const [savedPostIds, setSavedPostIds] = useState<string[]>([]);
   const [postCommentsById, setPostCommentsById] = useState<Record<string, PostComment[]>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -164,31 +167,63 @@ export function ArenaProvider({
   }, []);
 
   const logout = useCallback(() => {
-    void fetch("/api/auth/logout", { method: "POST" }).finally(() => {
+    void fetch("/api/auth/logout", { method: "POST" }).then((response) => {
+      if (!response.ok) throw new Error("Logout failed.");
       setCurrentUser(null);
       setSavedPostIds([]);
+      setSupportedPostIds([]);
+      setFollowedOrganizerIds([]);
+      setPostCommentsById({});
+      setPostLikeCounts({});
+    }).catch(() => {
+      showToast({ title: t("common.tryAgain"), variant: "error" });
     });
-  }, []);
+  }, [showToast, t]);
 
   const deleteCurrentUserAccount = useCallback(() => logout(), [logout]);
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/auth/me", { cache: "no-store" })
-      .then((response) => response.json() as Promise<SessionResponse>)
-      .then((result) => {
+    void (async () => {
+      try {
+        const response = await fetch("/api/auth/me", { cache: "no-store" });
+        const result = (await response.json()) as SessionResponse;
         if (!active || !result.user) return;
         setCurrentUser(userFromSession(result.user));
-        return fetch("/api/saved", { cache: "no-store" });
-      })
-      .then(async (response) => {
-        if (!active || !response?.ok) return;
-        const result = (await response.json()) as { items?: unknown };
-        if (Array.isArray(result.items)) {
-          setSavedPostIds(result.items.filter((item): item is string => typeof item === "string"));
+
+        const [savedResponse, socialResponse] = await Promise.all([
+          fetch("/api/saved", { cache: "no-store" }),
+          fetch("/api/social/state", { cache: "no-store" }),
+        ]);
+        if (!active) return;
+
+        if (savedResponse.ok) {
+          const saved = (await savedResponse.json()) as { items?: unknown };
+          if (Array.isArray(saved.items)) {
+            setSavedPostIds(saved.items.filter((item): item is string => typeof item === "string"));
+          }
         }
-      })
-      .catch(() => undefined);
+
+        if (socialResponse.ok) {
+          const social = (await socialResponse.json()) as {
+            likedPostIds?: unknown;
+            followedIds?: unknown;
+          };
+          if (Array.isArray(social.likedPostIds)) {
+            setSupportedPostIds(
+              social.likedPostIds.filter((item): item is string => typeof item === "string")
+            );
+          }
+          if (Array.isArray(social.followedIds)) {
+            setFollowedOrganizerIds(
+              social.followedIds.filter((item): item is string => typeof item === "string")
+            );
+          }
+        }
+      } catch {
+        // Offline or storage unavailable: local state still works for this session.
+      }
+    })();
 
     const updateNetwork = () => setIsOffline(!navigator.onLine);
     updateNetwork();
@@ -202,16 +237,72 @@ export function ArenaProvider({
   }, []);
 
   const toggleFollowOrganizer = useCallback((organizerId: string) => {
+    if (!currentUser) {
+      showToast({ title: t("common.signInRequired"), variant: "info" });
+      return;
+    }
+    const wasFollowing = followedOrganizerIds.includes(organizerId);
     setFollowedOrganizerIds((ids) =>
-      ids.includes(organizerId) ? ids.filter((id) => id !== organizerId) : [organizerId, ...ids]
+      wasFollowing ? ids.filter((id) => id !== organizerId) : [organizerId, ...ids]
     );
-  }, []);
+    void fetch("/api/follows", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetId: organizerId,
+        action: wasFollowing ? "unfollow" : "follow",
+      }),
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Follow failed");
+      })
+      .catch(() => {
+        setFollowedOrganizerIds((ids) => {
+          if (!wasFollowing) return ids.filter((id) => id !== organizerId);
+          return ids.includes(organizerId) ? ids : [organizerId, ...ids];
+        });
+        showToast({ title: t("common.tryAgain"), variant: "error" });
+      });
+  }, [currentUser, followedOrganizerIds, showToast, t]);
 
-  const togglePostReaction = useCallback((postId: string) => {
+  const togglePostReaction = useCallback((postId: string, baseCount: number) => {
+    if (!currentUser) {
+      showToast({ title: t("common.signInRequired"), variant: "info" });
+      return;
+    }
+    const wasLiked = supportedPostIds.includes(postId);
     setSupportedPostIds((ids) =>
-      ids.includes(postId) ? ids.filter((id) => id !== postId) : [postId, ...ids]
+      wasLiked ? ids.filter((id) => id !== postId) : [postId, ...ids]
     );
-  }, []);
+    setPostLikeCounts((counts) => ({
+      ...counts,
+      [postId]: Math.max(0, (counts[postId] ?? baseCount) + (wasLiked ? -1 : 1)),
+    }));
+    void fetch(`/api/posts/${encodeURIComponent(postId)}/react`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: wasLiked ? "unlike" : "like" }),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Like failed");
+        const result = (await response.json()) as { count?: unknown };
+        if (typeof result.count === "number") {
+          const count = result.count;
+          setPostLikeCounts((counts) => ({ ...counts, [postId]: count }));
+        }
+      })
+      .catch(() => {
+        setSupportedPostIds((ids) => {
+          if (!wasLiked) return ids.filter((id) => id !== postId);
+          return ids.includes(postId) ? ids : [postId, ...ids];
+        });
+        setPostLikeCounts((counts) => ({
+          ...counts,
+          [postId]: Math.max(0, (counts[postId] ?? baseCount) + (wasLiked ? 1 : -1)),
+        }));
+        showToast({ title: t("common.tryAgain"), variant: "error" });
+      });
+  }, [currentUser, supportedPostIds, showToast, t]);
 
   const toggleSavePost = useCallback((postId: string) => {
     if (!currentUser) {
@@ -245,9 +336,13 @@ export function ArenaProvider({
       showToast({ title: t("common.signInRequired"), variant: "info" });
       return;
     }
-    const authorRole: PostAuthorRole = currentUser.role === "organizer" ? "Organizer" : "Player";
+    const authorRole: PostAuthorRole =
+      currentUser.role === "organizer" || currentUser.role === "admin" || currentUser.role === "super_admin"
+        ? "Organizer"
+        : "Player";
+    const tempId = `local-${Date.now()}-${postId}`;
     const comment: PostComment = {
-      id: `${Date.now()}-${postId}`,
+      id: tempId,
       authorName: currentUser.name,
       authorInitials: currentUser.avatarInitials,
       authorRole,
@@ -259,7 +354,51 @@ export function ArenaProvider({
       ...items,
       [postId]: [...(items[postId] ?? []), comment],
     }));
+
+    void fetch(`/api/posts/${encodeURIComponent(postId)}/comment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Comment failed");
+        const result = (await response.json()) as { comment?: PostComment };
+        if (!result.comment) return;
+        const savedComment = result.comment;
+        setPostCommentsById((items) => ({
+          ...items,
+          [postId]: (items[postId] ?? []).map((item) =>
+            item.id === tempId ? savedComment : item
+          ),
+        }));
+      })
+      .catch(() => {
+        setPostCommentsById((items) => ({
+          ...items,
+          [postId]: (items[postId] ?? []).filter((item) => item.id !== tempId),
+        }));
+        showToast({ title: t("common.tryAgain"), variant: "error" });
+      });
   }, [currentUser, showToast, t]);
+
+  const loadPostComments = useCallback((postId: string) => {
+    void fetch(`/api/posts/${encodeURIComponent(postId)}/comment`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const result = (await response.json()) as { data?: PostComment[] };
+        if (!Array.isArray(result.data)) return;
+        setPostCommentsById((items) => {
+          const serverComments = result.data as PostComment[];
+          const localOnly = (items[postId] ?? []).filter(
+            (item) =>
+              item.id.startsWith("local-") &&
+              !serverComments.some((saved) => saved.id === item.id)
+          );
+          return { ...items, [postId]: [...serverComments, ...localOnly] };
+        });
+      })
+      .catch(() => undefined);
+  }, []);
 
   const submitReport = useCallback((report: ReportSubmission) => {
     void fetch("/api/reports", {
@@ -293,11 +432,13 @@ export function ArenaProvider({
     followedOrganizerIds,
     toggleFollowOrganizer,
     supportedPostIds,
+    postLikeCounts,
     togglePostReaction,
     savedPostIds,
     toggleSavePost,
     postCommentsById,
     addPostComment,
+    loadPostComments,
     submitReport,
     toasts,
     showToast,
@@ -315,11 +456,13 @@ export function ArenaProvider({
     followedOrganizerIds,
     toggleFollowOrganizer,
     supportedPostIds,
+    postLikeCounts,
     togglePostReaction,
     savedPostIds,
     toggleSavePost,
     postCommentsById,
     addPostComment,
+    loadPostComments,
     submitReport,
     toasts,
     showToast,

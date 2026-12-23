@@ -1,5 +1,4 @@
-import { createRequire } from "node:module";
-import path from "node:path";
+import { MongoClient, type Db } from "mongodb";
 
 export interface MongoConfig {
   uri: string;
@@ -10,64 +9,30 @@ export const DATABASE_PROVIDER = "mongodb" as const;
 
 export const MONGO_COLLECTIONS = {
   profiles: "profiles",
-  tournaments: "tournaments",
-  fixtures: "fixtures",
   posts: "posts",
   reports: "reports",
   savedItems: "saved_items",
-  blocks: "blocks",
   deletionRequests: "deletion_requests",
-  moderationAudit: "moderation_audit",
   contactMessages: "contact_messages",
+  likes: "likes",
+  comments: "comments",
+  follows: "follows",
+  notifications: "notifications",
+  stories: "stories",
+  conversations: "conversations",
+  messages: "messages",
 } as const;
 
-type MongoDoc = Record<string, unknown>;
-
-export interface MongoCollectionLike<T extends MongoDoc = MongoDoc> {
-  find: (
-    query?: MongoDoc,
-    options?: { sort?: MongoDoc; limit?: number }
-  ) => { toArray: () => Promise<T[]> };
-  findOne: (query: MongoDoc) => Promise<T | null>;
-  insertOne: (doc: T) => Promise<{ insertedId?: unknown }>;
-  updateOne: (
-    filter: MongoDoc,
-    update: MongoDoc,
-    options?: { upsert?: boolean }
-  ) => Promise<{ modifiedCount?: number }>;
-  deleteOne: (filter: MongoDoc) => Promise<{ deletedCount?: number }>;
-  countDocuments: (filter?: MongoDoc) => Promise<number>;
-  createIndex: (keys: MongoDoc, options?: MongoDoc) => Promise<string>;
-}
-
-export interface MongoDbLike {
-  command: (cmd: MongoDoc) => Promise<MongoDoc>;
-  collection: <T extends MongoDoc = MongoDoc>(
-    name: string
-  ) => MongoCollectionLike<T>;
-}
-
-interface MongoClientLike {
-  connect: () => Promise<MongoClientLike>;
-  db: (name?: string) => MongoDbLike;
-}
-
-interface MongoDriverModule {
-  MongoClient: new (
-    uri: string,
-    options?: Record<string, unknown>
-  ) => MongoClientLike;
-}
-
 declare global {
-  var __arenaMongoClientPromise: Promise<MongoClientLike> | undefined;
-  var __arenaMongoIndexesReady: boolean | undefined;
+  // Reuse one pool per warm Node.js serverless instance.
+  var __arenaMongoClientPromise: Promise<MongoClient> | undefined;
+  var __arenaMongoUri: string | undefined;
 }
 
 export function getMongoConfig(): MongoConfig | null {
   const uri = process.env.MONGODB_URI?.trim();
-  if (!uri) return null;
-  const dbName = process.env.MONGODB_DB?.trim() || "arena";
+  const dbName = process.env.MONGODB_DB?.trim();
+  if (!uri || !dbName) return null;
   return { uri, dbName };
 }
 
@@ -75,98 +40,109 @@ export function isMongoConfigured(): boolean {
   return getMongoConfig() !== null;
 }
 
-function loadMongoDriver(): MongoDriverModule | null {
-  try {
-    const req = createRequire(path.join(process.cwd(), "package.json"));
-    const mod = req("mongodb") as MongoDriverModule;
-    if (mod && typeof mod.MongoClient === "function") {
-      return mod;
+function getClientPromise(uri: string): Promise<MongoClient> {
+  if (!globalThis.__arenaMongoClientPromise || globalThis.__arenaMongoUri !== uri) {
+    const previous = globalThis.__arenaMongoClientPromise;
+    if (previous) {
+      void previous.then((client) => client.close()).catch(() => undefined);
     }
-    return null;
-  } catch {
-    return null;
+
+    const client = new MongoClient(uri, {
+      maxPoolSize: 10,
+      minPoolSize: 0,
+      maxIdleTimeMS: 60_000,
+      connectTimeoutMS: 8_000,
+      serverSelectionTimeoutMS: 8_000,
+      retryWrites: true,
+    });
+    const pending = client.connect().catch(async (error: unknown) => {
+      if (globalThis.__arenaMongoClientPromise === pending) {
+        globalThis.__arenaMongoClientPromise = undefined;
+        globalThis.__arenaMongoUri = undefined;
+      }
+      await client.close().catch(() => undefined);
+      throw error;
+    });
+
+    globalThis.__arenaMongoUri = uri;
+    globalThis.__arenaMongoClientPromise = pending;
   }
+
+  return globalThis.__arenaMongoClientPromise;
 }
 
-export function isMongoDriverInstalled(): boolean {
-  return loadMongoDriver() !== null;
-}
-
-async function ensureIndexes(db: MongoDbLike): Promise<void> {
-  if (globalThis.__arenaMongoIndexesReady) return;
-  try {
-    await Promise.all([
-      db.collection(MONGO_COLLECTIONS.profiles).createIndex({ email: 1 }, { unique: true }),
-      db.collection(MONGO_COLLECTIONS.tournaments).createIndex({ slug: 1 }, { unique: true }),
-      db.collection(MONGO_COLLECTIONS.tournaments).createIndex({ status: 1, start_date: 1 }),
-      db.collection(MONGO_COLLECTIONS.reports).createIndex({ status: 1, created_at: -1 }),
-      db.collection(MONGO_COLLECTIONS.savedItems).createIndex({ userId: 1, itemId: 1 }, { unique: true }),
-      db.collection(MONGO_COLLECTIONS.blocks).createIndex({ userId: 1 }),
-      db.collection(MONGO_COLLECTIONS.moderationAudit).createIndex({ createdAt: -1 }),
-    ]);
-    globalThis.__arenaMongoIndexesReady = true;
-  } catch {
-    // Non-fatal during initial boot
-  }
-}
-
-export async function getMongoDb(): Promise<MongoDbLike | null> {
+export async function getMongoDb(): Promise<Db | null> {
   const config = getMongoConfig();
   if (!config) return null;
 
-  const driver = loadMongoDriver();
-  if (!driver) return null;
-
   try {
-    if (!globalThis.__arenaMongoClientPromise) {
-      const client = new driver.MongoClient(config.uri, {
-        maxPoolSize: 10,
-        serverSelectionTimeoutMS: 5000,
-      });
-      globalThis.__arenaMongoClientPromise = client.connect();
-    }
-    const client = await globalThis.__arenaMongoClientPromise;
-    const db = client.db(config.dbName);
-    await ensureIndexes(db);
-    return db;
+    const client = await getClientPromise(config.uri);
+    return client.db(config.dbName);
   } catch {
-    globalThis.__arenaMongoClientPromise = undefined;
+    // Keep error details private and allow a later request to reconnect.
     return null;
   }
+}
+
+export async function areProfileIdentifierIndexesReady(db: Db): Promise<boolean> {
+  try {
+    const indexes = await db.collection(MONGO_COLLECTIONS.profiles).listIndexes().toArray();
+    const emailIndex = indexes.find((index) => index.name === "uniq_profiles_email_ci");
+    const phoneIndex = indexes.find((index) => index.name === "uniq_profiles_phone_normalized");
+    return Boolean(
+      emailIndex?.unique === true &&
+      emailIndex.key?.email === 1 &&
+      emailIndex.collation?.locale === "en" &&
+      emailIndex.collation?.strength === 2 &&
+      phoneIndex?.unique === true &&
+      phoneIndex.key?.phone === 1 &&
+      phoneIndex.partialFilterExpression?.phone?.$gt === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isMongoDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === 11000
+  );
 }
 
 export async function getDatabaseStatus() {
   const configured = isMongoConfigured();
-  const driverInstalled = isMongoDriverInstalled();
+  let ready = false;
   let connected = false;
+  let identifierIndexesReady = false;
 
-  if (configured && driverInstalled) {
+  if (configured) {
     const db = await getMongoDb();
     if (db) {
       try {
         await db.command({ ping: 1 });
         connected = true;
+        identifierIndexesReady = await areProfileIdentifierIndexesReady(db);
+        ready = identifierIndexesReady;
       } catch {
-        connected = false;
+        ready = false;
       }
     }
-  }
-
-  let message = "MongoDB is not configured. Database-backed actions are unavailable.";
-  if (connected) {
-    message = "Connected to MongoDB Atlas and database is ready.";
-  } else if (configured && !driverInstalled) {
-    message =
-      "MONGODB_URI configured. Install 'mongodb' package (npm install mongodb) or deploy to Vercel to activate live Atlas persistence.";
-  } else if (configured) {
-    message = "MONGODB_URI configured, but Atlas cluster ping failed. Check IP access list or credentials.";
   }
 
   return {
     provider: DATABASE_PROVIDER,
     configured,
-    driverInstalled,
-    ready: connected,
-    message,
+    driverInstalled: true,
+    connected,
+    identifierIndexesReady,
+    ready,
+    message: ready
+      ? "MongoDB is ready."
+      : connected
+        ? "MongoDB is connected, but required account indexes are not ready."
+        : "MongoDB is not ready. Check server configuration and network access.",
   };
 }

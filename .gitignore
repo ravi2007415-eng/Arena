@@ -40,11 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# android twa builds & signing keys (never upload keystores)
-/android-twa/.gradle/
-/android-twa/app/build/
-/android-twa/build/
+# Android build output and signing material (never upload keystores)
+**/.gradle/
+**/build/
 *.jks
 *.keystore
 local.properties
-*-DESKTOP-CQ381OE*

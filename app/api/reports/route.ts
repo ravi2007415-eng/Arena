@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { getArenaStore } from "@/lib/server-arena-store";
+import { storageUnavailableResponse } from "@/lib/api-errors";
 
 const recentReports = new Map<string, number[]>();
 
@@ -20,15 +20,16 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
 
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("Reports are temporarily unavailable.");
+  try {
     const items = await db
       .collection(MONGO_COLLECTIONS.reports)
       .find({}, { sort: { createdAt: -1 }, limit: 100 })
       .toArray();
     return NextResponse.json({ ok: true, data: items });
+  } catch {
+    return storageUnavailableResponse("Reports are temporarily unavailable.");
   }
-
-  return NextResponse.json({ ok: true, data: getArenaStore().reports });
 }
 
 export async function POST(request: Request) {
@@ -70,10 +71,11 @@ export async function POST(request: Request) {
   };
 
   const db = await getMongoDb();
-  if (db) {
+  if (!db) return storageUnavailableResponse("The report was not saved.");
+  try {
     await db.collection(MONGO_COLLECTIONS.reports).insertOne(doc);
-  } else {
-    getArenaStore().reports.unshift(doc);
+  } catch {
+    return storageUnavailableResponse("The report was not saved.");
   }
 
   return NextResponse.json({ ok: true, id, status: "open" }, { status: 201 });

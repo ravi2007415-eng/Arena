@@ -7,24 +7,25 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/arena.test.mjs",
-    "security-check": "node scripts/security-check.mjs"
+    "test": "node --test",
+    "security-check": "node scripts/security-check.mjs",
+    "db:prepare-profile-indexes": "node scripts/prepare-profile-indexes.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.91.0",
-    "mongodb": "^7.9.0",
-    "next": "16.5.1",
+    "lucide-react": "^1.94.0",
+    "mongodb": "^7.10.1",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@tailwindcss/turbopack": "4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^10",
-    "eslint-config-next": "16.5.1",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "^6.0.3"
   }
 }

@@ -70,6 +70,18 @@ export interface FeedPost {
   isDraft?: boolean;
 }
 
+export interface Story {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorInitials: string;
+  text?: string;
+  mediaUrl?: string;
+  sport?: SportId;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface ArenaUser {
   id: string;
   email: string;

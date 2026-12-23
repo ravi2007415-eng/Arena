@@ -4,17 +4,20 @@ import { getDatabaseStatus } from "@/lib/mongodb";
 export async function GET() {
   await connection();
   const dbStatus = await getDatabaseStatus();
+  const ready = dbStatus.ready;
 
   return NextResponse.json(
     {
-      status: "ok",
+      status: ready ? "ok" : "not_ready",
       app: "arena",
       databaseProvider: dbStatus.provider,
       mongoConfigured: dbStatus.configured,
       driverInstalled: dbStatus.driverInstalled,
-      databaseReady: dbStatus.ready,
+      databaseConnected: dbStatus.connected,
+      identifierIndexesReady: dbStatus.identifierIndexesReady,
+      databaseReady: ready,
       message: dbStatus.message,
     },
-    { status: 200 }
+    { status: ready ? 200 : 503 }
   );
 }

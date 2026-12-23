@@ -1,0 +1,302 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { CirclePlus, UserRound, X } from "lucide-react";
+import type { Story } from "@/lib/arena-types";
+import { formatRelativeMinutes } from "@/lib/i18n";
+import { useArena } from "../ArenaProvider";
+
+const SEEN_KEY = "arena_seen_stories_v1";
+const STORY_DURATION_MS = 5000;
+
+interface StoryGroup {
+  authorId: string;
+  authorName: string;
+  authorInitials: string;
+  stories: Story[];
+}
+
+export function StoryBar() {
+  const { locale, t, currentUser, showToast } = useArena();
+  const ta = locale === "ta";
+  const [stories, setStories] = useState<Story[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [viewerGroup, setViewerGroup] = useState<number | null>(null);
+  const [viewerIndex, setViewerIndex] = useState(0);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [storyText, setStoryText] = useState("");
+  const [storyMedia, setStoryMedia] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/stories", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load stories");
+        const payload = (await response.json()) as { data?: Story[] };
+        if (active) setStories(Array.isArray(payload.data) ? payload.data : []);
+      })
+      .catch(() => undefined)
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const groups = useMemo<StoryGroup[]>(() => {
+    const map = new Map<string, StoryGroup>();
+    for (const story of stories) {
+      const existing = map.get(story.authorId);
+      if (existing) {
+        existing.stories.push(story);
+      } else {
+        map.set(story.authorId, {
+          authorId: story.authorId,
+          authorName: story.authorName,
+          authorInitials: story.authorInitials,
+          stories: [story],
+        });
+      }
+    }
+    return [...map.values()];
+  }, [stories]);
+
+  const activeGroup = viewerGroup !== null ? groups[viewerGroup] : undefined;
+  const activeStory = activeGroup?.stories[viewerIndex];
+
+  const goNext = useCallback(() => {
+    if (viewerGroup === null) return;
+    const group = groups[viewerGroup];
+    if (!group) {
+      setViewerGroup(null);
+      return;
+    }
+    if (viewerIndex + 1 < group.stories.length) {
+      setViewerIndex(viewerIndex + 1);
+    } else if (viewerGroup + 1 < groups.length) {
+      setViewerGroup(viewerGroup + 1);
+      setViewerIndex(0);
+    } else {
+      setViewerGroup(null);
+      setViewerIndex(0);
+    }
+  }, [groups, viewerGroup, viewerIndex]);
+
+  const goPrev = useCallback(() => {
+    if (viewerGroup === null) return;
+    if (viewerIndex > 0) {
+      setViewerIndex(viewerIndex - 1);
+    } else if (viewerGroup > 0) {
+      const previous = viewerGroup - 1;
+      setViewerGroup(previous);
+      setViewerIndex(Math.max(0, groups[previous].stories.length - 1));
+    }
+  }, [groups, viewerGroup, viewerIndex]);
+
+  useEffect(() => {
+    if (viewerGroup === null) return;
+    const timer = setTimeout(goNext, STORY_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, [viewerGroup, viewerIndex, goNext]);
+
+  useEffect(() => {
+    if (!activeStory) return;
+    try {
+      const raw = localStorage.getItem(SEEN_KEY);
+      const ids = raw ? (JSON.parse(raw) as unknown) : [];
+      const list = Array.isArray(ids) ? ids.filter((item): item is string => typeof item === "string") : [];
+      if (!list.includes(activeStory.id)) {
+        localStorage.setItem(SEEN_KEY, JSON.stringify([...list, activeStory.id]));
+      }
+    } catch {
+      // Ignore unreadable local storage.
+    }
+    void fetch(`/api/stories/${encodeURIComponent(activeStory.id)}/view`, { method: "POST" }).catch(() => undefined);
+  }, [activeStory]);
+
+  useEffect(() => {
+    if (viewerGroup === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setViewerGroup(null);
+        setViewerIndex(0);
+      } else if (event.key === "ArrowRight") {
+        goNext();
+      } else if (event.key === "ArrowLeft") {
+        goPrev();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewerGroup, goNext, goPrev]);
+
+  const openGroup = (index: number) => {
+    setViewerGroup(index);
+    setViewerIndex(0);
+  };
+
+  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!currentUser) {
+      showToast({ title: t("common.signInRequired"), variant: "info" });
+      return;
+    }
+    const text = storyText.trim();
+    const mediaUrl = storyMedia.trim();
+    if (!text && !mediaUrl) return;
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/stories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text || undefined, mediaUrl: mediaUrl || undefined }),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { ok?: boolean; error?: string; data?: Story }
+        | null;
+      if (!response.ok || !payload?.ok || !payload.data) {
+        showToast({ title: payload?.error ?? t("common.tryAgain"), variant: "error" });
+        return;
+      }
+      setStories((list) => [...list, payload.data as Story]);
+      setStoryText("");
+      setStoryMedia("");
+      setCreateOpen(false);
+      showToast({ title: ta ? "ஸ்டோரி பகிரப்பட்டது." : "Story shared.", variant: "success" });
+    } catch {
+      showToast({ title: t("common.tryAgain"), variant: "error" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="no-scrollbar flex gap-3 overflow-x-auto border-b border-[var(--border)] px-3 py-3">
+        <button
+          type="button"
+          onClick={() => currentUser ? setCreateOpen(true) : showToast({ title: t("common.signInRequired"), variant: "info" })}
+          className="flex w-16 shrink-0 flex-col items-center gap-1.5"
+        >
+          <span className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[var(--border)] bg-[var(--surface)]">
+            {currentUser ? <CirclePlus className="h-6 w-6" /> : <UserRound className="h-6 w-6" />}
+          </span>
+          <span className="w-full truncate text-center text-[11px]">
+            {currentUser ? (ta ? "உங்கள் ஸ்டோரி" : "Your story") : (ta ? "உள்நுழை" : "Sign in")}
+          </span>
+        </button>
+
+        {loading
+          ? [0, 1, 2].map((item) => (
+              <div key={item} className="flex w-16 shrink-0 animate-pulse flex-col items-center gap-1.5">
+                <span className="h-14 w-14 rounded-full bg-[var(--surface-elevated)]" />
+                <span className="h-2.5 w-12 rounded bg-[var(--surface-elevated)]" />
+              </div>
+            ))
+          : groups.map((group, index) => {
+              return (
+                <button
+                  key={group.authorId}
+                  type="button"
+                  onClick={() => openGroup(index)}
+                  className="flex w-16 shrink-0 flex-col items-center gap-1.5"
+                >
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#C8102E] p-[2px]">
+                    <span className="flex h-full w-full items-center justify-center rounded-full bg-[#1F5C42] text-xs font-bold text-[#F4F1EA]">
+                      {group.authorInitials || "AR"}
+                    </span>
+                  </span>
+                  <span className="w-full truncate text-center text-[11px]">{group.authorName}</span>
+                </button>
+              );
+            })}
+      </div>
+
+      {createOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[#17191B]/65" onMouseDown={() => setCreateOpen(false)}>
+          <form
+            onSubmit={handleCreate}
+            onMouseDown={(event) => event.stopPropagation()}
+            className="w-full max-w-[470px] border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
+          >
+            <div className="mx-auto mb-3 h-1 w-10 bg-[var(--border)]" />
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold">{ta ? "ஸ்டோரி பகிர்" : "Share a story"}</h2>
+              <button type="button" aria-label={t("common.close")} onClick={() => setCreateOpen(false)} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              maxLength={300}
+              value={storyText}
+              onChange={(event) => setStoryText(event.target.value)}
+              placeholder={ta ? "என்ன நடக்கிறது?" : "What's happening?"}
+              className="mt-2 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
+            />
+            <input
+              type="url"
+              inputMode="url"
+              value={storyMedia}
+              onChange={(event) => setStoryMedia(event.target.value)}
+              placeholder={ta ? "படம் URL (விருப்பம்)" : "Image URL (optional)"}
+              className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={submitting || (!storyText.trim() && !storyMedia.trim())}
+              className="mt-3 min-h-11 w-full rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-50"
+            >
+              {submitting ? (ta ? "பகிர்கிறது…" : "Sharing…") : (ta ? "ஸ்டோரி பகிர்" : "Share story")}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {activeGroup && activeStory && (
+        <div className="fixed inset-0 z-[80] flex flex-col bg-[#0B0C0C] text-white" role="dialog" aria-modal="true" aria-label={ta ? "ஸ்டோரி" : "Story"}>
+          <div className="mx-auto flex w-full max-w-[470px] flex-1 flex-col px-2 pb-3 pt-2">
+            <div className="flex gap-1" aria-hidden="true">
+              {activeGroup.stories.map((story, index) => (
+                <span key={story.id} className="h-0.5 flex-1 overflow-hidden rounded bg-white/30">
+                  <span
+                    className={index === viewerIndex ? "arena-story-progress block h-full bg-white" : "block h-full bg-white"}
+                    style={{ width: index < viewerIndex ? "100%" : index > viewerIndex ? "0%" : undefined }}
+                  />
+                </span>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-[10px] font-bold text-[#F4F1EA]">
+                {activeGroup.authorInitials || "AR"}
+              </span>
+              <span className="truncate text-sm font-semibold">{activeGroup.authorName}</span>
+              <span className="shrink-0 text-xs text-white/60">{formatRelativeMinutes(activeStory.createdAt, locale)}</span>
+              <button
+                type="button"
+                aria-label={t("common.close")}
+                onClick={() => { setViewerGroup(null); setViewerIndex(0); }}
+                className="ml-auto inline-flex h-11 w-11 items-center justify-center rounded-full"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="relative mt-2 min-h-0 flex-1 overflow-hidden rounded-lg">
+              {activeStory.mediaUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={activeStory.mediaUrl} alt="" className="h-full w-full object-contain" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1F5C42] to-[#0B0C0C] p-6 text-center text-xl font-semibold leading-snug">
+                  {activeStory.text}
+                </div>
+              )}
+              {activeStory.mediaUrl && activeStory.text && (
+                <p className="absolute inset-x-0 bottom-0 bg-black/55 p-3 text-sm">{activeStory.text}</p>
+              )}
+              <button type="button" aria-label={ta ? "முந்தையது" : "Previous story"} onClick={goPrev} className="absolute inset-y-0 left-0 w-1/3" />
+              <button type="button" aria-label={ta ? "அடுத்தது" : "Next story"} onClick={goNext} className="absolute inset-y-0 right-0 w-2/3" />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

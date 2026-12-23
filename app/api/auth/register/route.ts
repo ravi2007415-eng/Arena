@@ -3,10 +3,21 @@ import { NextResponse } from "next/server";
 import {
   createSessionToken,
   hashPassword,
+  isSessionSecretConfigured,
   SESSION_COOKIE_NAME,
+  sessionCookieOptions,
 } from "@/lib/auth-session";
-import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { getArenaStore } from "@/lib/server-arena-store";
+import { isValidEmail, normalizeEmail, normalizePhone, PROFILE_EMAIL_COLLATION } from "@/lib/auth-identifiers";
+import { areProfileIdentifierIndexesReady, getMongoDb, isMongoDuplicateKeyError, MONGO_COLLECTIONS } from "@/lib/mongodb";
+
+const MIN_PASSWORD_LENGTH = 8;
+
+function unavailable() {
+  return NextResponse.json(
+    { ok: false, error: "Account storage is temporarily unavailable. No account was created." },
+    { status: 503 }
+  );
+}
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
@@ -16,74 +27,84 @@ export async function POST(request: Request) {
     phone?: string;
   } | null;
 
-  const email = (body?.email ?? "").trim().toLowerCase();
+  const email = normalizeEmail(body?.email ?? "");
   const password = body?.password ?? "";
   const displayName = (body?.displayName ?? "").trim() || email.split("@")[0];
-  const phone = (body?.phone ?? "").trim();
+  const rawPhone = (body?.phone ?? "").trim();
+  const phone = normalizePhone(rawPhone);
 
-  if (!email.includes("@") || password.length < 6) {
+  if (!isValidEmail(email) || password.length < MIN_PASSWORD_LENGTH) {
     return NextResponse.json(
-      { ok: false, error: "Valid email and password (min 6 characters) required." },
+      { ok: false, error: `A valid email and password (at least ${MIN_PASSWORD_LENGTH} characters) are required.` },
       { status: 400 }
     );
   }
-
-  // Never allow client self-assignment of admin/super_admin roles
-  const role = "organizer" as const;
-  const userId = crypto.randomUUID();
-  const passwordHash = hashPassword(password);
-  const createdAt = new Date().toISOString();
-
-  const db = await getMongoDb();
-  if (db) {
-    const existing = await db
-      .collection(MONGO_COLLECTIONS.profiles)
-      .findOne({ email });
-    if (existing) {
-      return NextResponse.json(
-        { ok: false, error: "An account with that email already exists." },
-        { status: 409 }
-      );
-    }
-    await db.collection(MONGO_COLLECTIONS.profiles).insertOne({
-      id: userId,
-      email,
-      displayName,
-      phone,
-      role,
-      passwordHash,
-      createdAt,
-    });
-  } else {
-    const store = getArenaStore();
-    if (store.serverUsers.some((u) => u.email === email)) {
-      return NextResponse.json(
-        { ok: false, error: "An account with that email already exists." },
-        { status: 409 }
-      );
-    }
-    store.serverUsers.push({
-      id: userId,
-      email,
-      displayName,
-      phone,
-      role,
-      passwordHash,
-      createdAt,
-    });
+  if (rawPhone && !phone) {
+    return NextResponse.json(
+      { ok: false, error: "Enter a valid phone number." },
+      { status: 400 }
+    );
+  }
+  if (!isSessionSecretConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "Authentication is not configured. No account was created." },
+      { status: 503 }
+    );
   }
 
-  const token = createSessionToken({ userId, email, role, displayName });
-  const response = NextResponse.json(
-    { ok: true, user: { userId, email, role, displayName } },
-    { status: 201 }
-  );
-  response.cookies.set(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 7,
-  });
-  return response;
+  const db = await getMongoDb();
+  if (!db) return unavailable();
+  if (!(await areProfileIdentifierIndexesReady(db))) {
+    return NextResponse.json(
+      { ok: false, error: "Account indexes are not ready. No account was created." },
+      { status: 503 }
+    );
+  }
+
+  const profiles = db.collection(MONGO_COLLECTIONS.profiles);
+  try {
+    const emailExists = await profiles.findOne({ email }, { collation: PROFILE_EMAIL_COLLATION });
+    if (emailExists) {
+      return NextResponse.json(
+        { ok: false, error: "An account with that email or phone already exists." },
+        { status: 409 }
+      );
+    }
+    if (phone && (await profiles.findOne({ phone }))) {
+      return NextResponse.json(
+        { ok: false, error: "An account with that email or phone already exists." },
+        { status: 409 }
+      );
+    }
+
+    const userId = crypto.randomUUID();
+    const role = "organizer" as const;
+    const createdAt = new Date().toISOString();
+    await profiles.insertOne({
+      id: userId,
+      email,
+      displayName,
+      phone: phone ?? "",
+      role,
+      verified: false,
+      passwordHash: hashPassword(password),
+      createdAt,
+    });
+
+    const token = createSessionToken({ userId });
+    const response = NextResponse.json(
+      { ok: true, user: { userId, email, role, displayName, phone: phone ?? "" } },
+      { status: 201 }
+    );
+    response.cookies.set(SESSION_COOKIE_NAME, token, sessionCookieOptions());
+    return response;
+  } catch (error) {
+    if (isMongoDuplicateKeyError(error)) {
+      return NextResponse.json(
+        { ok: false, error: "An account with that email or phone already exists." },
+        { status: 409 }
+      );
+    }
+    return unavailable();
+  }
 }

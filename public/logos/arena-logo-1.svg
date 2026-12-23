@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 46" fill="none">
-  <rect x="0" y="5" width="8" height="21" fill="#ffd23f"/>
-  <rect x="3" y="5" width="2" height="21" fill="#0b5cad"/>
-  <text x="15" y="25" font-family="Arial Narrow, Impact, sans-serif" font-weight="800" font-size="28" letter-spacing="2" fill="#0b5cad">ARENA</text>
-  <line x1="15" y1="32" x2="164" y2="32" stroke="#0b5cad" stroke-width="2.5"/>
-  <path d="M79 32 A10 10 0 0 0 99 32" stroke="#ffd23f" stroke-width="2.8" fill="none"/>
-  <circle cx="89" cy="32" r="2.2" fill="#0b5cad"/>
-</svg>

@@ -23,12 +23,14 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
     t,
     districts,
     supportedPostIds,
+    postLikeCounts,
     savedPostIds,
     followedOrganizerIds,
     togglePostReaction,
     toggleSavePost,
     toggleFollowOrganizer,
     addPostComment,
+    loadPostComments,
     submitReport,
     showToast,
     postCommentsById,
@@ -48,6 +50,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
   const district = districts.find((item) => item.id === post.districtId);
   const locationName = district ? pickLocalized(district.name, locale) : "";
   const liked = supportedPostIds.includes(post.id);
+  const likeCount = postLikeCounts[post.id] ?? post.supportCount;
   const saved = savedPostIds.includes(post.id);
   const following = followedOrganizerIds.includes(post.authorId);
   const detailParts = [
@@ -63,8 +66,12 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
     if (heartTimer.current) clearTimeout(heartTimer.current);
   }, []);
 
+  useEffect(() => {
+    if (commentsOpen) loadPostComments(post.id);
+  }, [commentsOpen, loadPostComments, post.id]);
+
   const showLikeHeart = () => {
-    if (!liked) togglePostReaction(post.id, "support");
+    if (!liked) togglePostReaction(post.id, likeCount);
     setHeartVisible(true);
     if (heartTimer.current) clearTimeout(heartTimer.current);
     heartTimer.current = setTimeout(() => setHeartVisible(false), 680);
@@ -230,7 +237,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
         <div className="flex min-h-12 items-center gap-1">
           <button
             type="button"
-            onClick={() => togglePostReaction(post.id, "support")}
+            onClick={() => togglePostReaction(post.id, likeCount)}
             aria-label={liked ? t("social.unlikeNotice") : t("social.likeNotice")}
             aria-pressed={liked}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full"
@@ -265,7 +272,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
         </div>
 
         <p className="text-sm font-semibold">
-          {t("social.likesCount", { count: post.supportCount })}
+          {t("social.likesCount", { count: likeCount })}
         </p>
         <div className="mt-1 text-sm leading-relaxed">
           <span className="mr-1.5 font-semibold">{pickLocalized(post.authorName, locale)}</span>

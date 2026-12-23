@@ -104,12 +104,29 @@ h1, h2, h3, h4 {
   animation: arenaLikePop 680ms var(--ease-emphasized) both;
 }
 
+@keyframes arenaStoryProgress {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.arena-story-progress {
+  animation: arenaStoryProgress 5s linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .arena-like-burst {
     animation: none !important;
+  }
+  .arena-story-progress {
+    animation: none !important;
+    width: 100%;
   }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
