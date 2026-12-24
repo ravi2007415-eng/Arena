@@ -65,5 +65,7 @@
   "publishPending": "Submitted for review. It will appear once an admin approves it.",
   "titleMinLength": "Title must be at least 5 characters.",
   "backToHome": "Back to home",
-  "newNotice": "New notice"
+  "newNotice": "New notice",
+  "mediaUrlInvalid": "Enter a full image URL starting with http(s)://",
+  "approvalNote": "New notices are reviewed by an admin before they appear in the feed."
 }

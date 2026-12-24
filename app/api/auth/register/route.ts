@@ -78,7 +78,10 @@ export async function POST(request: Request) {
     }
 
     const userId = crypto.randomUUID();
-    const role = "organizer" as const;
+    // Bootstrap the very first account as administrator so a fresh installation
+    // can review notices and manage the app without manual database edits.
+    const isFirstAccount = (await profiles.countDocuments({}, { limit: 1 })) === 0;
+    const role: "admin" | "organizer" = isFirstAccount ? "admin" : "organizer";
     const createdAt = new Date().toISOString();
     await profiles.insertOne({
       id: userId,

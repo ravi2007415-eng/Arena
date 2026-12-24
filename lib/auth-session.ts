@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import type { UserRole } from "./arena-types";
 import { getMongoDb, MONGO_COLLECTIONS } from "./mongodb";
 
@@ -136,6 +137,9 @@ export async function getSessionUser(request?: Request): Promise<SessionPayload 
       }
     }
   } else {
+    // Reading the session cookie is request-time work: opt out of prerendering
+    // before touching unstable values such as Date.now().
+    await connection();
     try {
       raw = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
     } catch {

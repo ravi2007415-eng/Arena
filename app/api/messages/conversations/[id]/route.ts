@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { ObjectId } from "mongodb";
 import { NextResponse } from "next/server";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
+import { normalizeSettings } from "@/lib/settings";
 
 function toMessage(doc: Record<string, unknown>) {
   return {
@@ -107,6 +109,40 @@ export async function POST(
     const conversation = await conversationFor(db, id, session.userId);
     if (!conversation) {
       return NextResponse.json({ ok: false, error: "Conversation not found." }, { status: 404 });
+    }
+
+    // Enforce each recipient's current message privacy setting on every send,
+    // not only when the conversation is first created.
+    const participantIds = Array.isArray(conversation.participantIds)
+      ? conversation.participantIds.map(String)
+      : [];
+    for (const recipientId of participantIds.filter((pid) => pid !== session.userId)) {
+      const recipientFilter = ObjectId.isValid(recipientId)
+        ? { $or: [{ id: recipientId }, { _id: new ObjectId(recipientId) }] }
+        : { id: recipientId };
+      const recipient = await db
+        .collection(MONGO_COLLECTIONS.profiles)
+        .findOne(recipientFilter, { projection: { id: 1, settings: 1 } });
+      if (!recipient) continue;
+      const recipientSettings = normalizeSettings(recipient.settings);
+      if (recipientSettings.allowMessages === "nobody") {
+        return NextResponse.json(
+          { ok: false, error: "This person is not accepting messages." },
+          { status: 403 }
+        );
+      }
+      if (recipientSettings.allowMessages === "followers") {
+        const follows = await db.collection(MONGO_COLLECTIONS.follows).findOne({
+          followerId: session.userId,
+          targetId: String(recipient.id ?? recipient._id),
+        });
+        if (!follows) {
+          return NextResponse.json(
+            { ok: false, error: "This person only accepts messages from people they follow." },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const initials = session.displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";

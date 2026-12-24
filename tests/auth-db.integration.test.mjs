@@ -148,9 +148,11 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
   const profiles = database.collection("profiles");
   let app;
   let createdUserId = "";
+  let secondCreatedUserId = "";
 
   try {
     await testClient.connect();
+    await database.dropDatabase();
     await profiles.createIndex(
       { email: 1 },
       { unique: true, collation: { locale: "en", strength: 2 }, name: "uniq_profiles_email_ci" }
@@ -182,14 +184,16 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
     });
     assert.equal(registerResponse.status, 201);
     const registered = await registerResponse.json();
-    assert.equal(registered.user.role, "organizer");
+    // First account on an empty database is bootstrapped as admin; client-supplied
+    // role/verified fields are never trusted.
+    assert.equal(registered.user.role, "admin");
     const cookie = sessionCookie(registerResponse);
     assert.ok(cookie.startsWith("arena_session="));
 
     const userId = registered.user.userId;
     createdUserId = userId;
     const stored = await profiles.findOne({ id: userId });
-    assert.equal(stored?.role, "organizer");
+    assert.equal(stored?.role, "admin");
     assert.equal(stored?.verified, false);
     assert.equal(stored?.email, email.toLowerCase());
 
@@ -197,7 +201,7 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
       headers: { Cookie: cookie },
     });
     assert.equal(currentUserResponse.status, 200);
-    assert.equal((await currentUserResponse.json()).user.role, "organizer");
+    assert.equal((await currentUserResponse.json()).user.role, "admin");
 
     const duplicateEmail = await fetch(`${app.baseUrl}/api/auth/register`, {
       method: "POST",
@@ -206,12 +210,39 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
     });
     assert.equal(duplicateEmail.status, 409);
 
+    const secondEmail = `arena-test-${randomUUID()}@example.test`;
     const duplicatePhone = await fetch(`${app.baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: `arena-test-${randomUUID()}@example.test`, password, phone }),
+      body: JSON.stringify({
+        email: secondEmail,
+        password,
+        phone,
+        displayName: "Second Test User",
+        role: "admin",
+        verified: true,
+      }),
     });
     assert.equal(duplicatePhone.status, 409);
+
+    const secondAccount = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: secondEmail,
+        password,
+        displayName: "Second Test User",
+        role: "admin",
+        verified: true,
+      }),
+    });
+    assert.equal(secondAccount.status, 201);
+    const secondRegistered = await secondAccount.json();
+    secondCreatedUserId = secondRegistered.user.userId;
+    assert.equal(secondRegistered.user.role, "organizer");
+    const secondStored = await profiles.findOne({ id: secondCreatedUserId });
+    assert.equal(secondStored?.role, "organizer");
+    assert.equal(secondStored?.verified, false);
 
     await stopApp(app.child);
     app = await startApp(port, testUri, testDbName, sessionSecret);
@@ -242,6 +273,7 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
   } finally {
     if (app) await stopApp(app.child);
     if (createdUserId) await profiles.deleteOne({ id: createdUserId }).catch(() => undefined);
+    if (secondCreatedUserId) await profiles.deleteOne({ id: secondCreatedUserId }).catch(() => undefined);
     await testClient.close().catch(() => undefined);
   }
 });

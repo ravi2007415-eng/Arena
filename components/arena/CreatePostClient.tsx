@@ -30,10 +30,10 @@ export function CreatePostClient() {
   const [feeTa, setFeeTa] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
   const [result, setResult] = useState<{ approved: boolean } | null>(null);
 
   const titleValid = titleEn.trim().length >= 5;
-  const canSubmit = titleValid && !submitting;
 
   const resetForm = () => {
     setTitleEn("");
@@ -49,7 +49,16 @@ export function CreatePostClient() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSubmit) return;
+    setFormError("");
+    if (titleEn.trim().length < 5) {
+      setFormError(t("social.titleMinLength"));
+      return;
+    }
+    if (mediaUrl.trim() && !/^https?:\/\//i.test(mediaUrl.trim())) {
+      setFormError(t("social.mediaUrlInvalid"));
+      return;
+    }
+    if (submitting) return;
     setSubmitting(true);
     try {
       const response = await fetch("/api/posts", {
@@ -117,7 +126,7 @@ export function CreatePostClient() {
       <h1 id="create-post-title" className="text-xl font-semibold">{t("social.createPostTitle")}</h1>
       <p className="mt-1.5 text-sm text-[var(--muted)]">{t("social.composerIntro")}</p>
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-6">
+      <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-6">
         <div className="space-y-3">
           <label className="block text-sm font-medium">
             {t("social.fieldTitle")} <span className="text-[#C8102E]">*</span>
@@ -295,9 +304,13 @@ export function CreatePostClient() {
           )}
         </div>
 
+        {formError && <p role="alert" className="text-sm text-[#C8102E]">{formError}</p>}
+
+        <p className="text-xs text-[var(--muted)]">{t("social.approvalNote")}</p>
+
         <button
           type="submit"
-          disabled={!canSubmit}
+          disabled={submitting}
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-50"
         >
           <CirclePlus className="h-4 w-4" />

@@ -40,7 +40,8 @@ test("sessions require a configured secret and re-read roles from MongoDB", () =
 
 test("registration ignores client role and verified fields", () => {
   const register = read("app/api/auth/register/route.ts");
-  assert.match(register, /const role = "organizer" as const/);
+  assert.match(register, /const isFirstAccount = .*countDocuments/);
+  assert.match(register, /const role: "admin" \| "organizer" = isFirstAccount \? "admin" : "organizer"/);
   assert.match(register, /verified: false/);
   assert.doesNotMatch(register, /body\??\.role|body\??\.verified/);
 });

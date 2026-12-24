@@ -13,12 +13,16 @@ Arena is a bilingual, mobile-first web app for sports match notices across Tamil
 
 ```powershell
 npm install
-npm run dev
+npm run dev:local
 ```
+
+`dev:local` prepares the required account indexes (only when `MONGODB_URI` points to a local MongoDB server) and then starts Next.js. For a remote database such as MongoDB Atlas, run `npm run dev` after preparing indexes as described below.
 
 Configure `MONGODB_URI`, `MONGODB_DB`, and `ARENA_SESSION_SECRET` in `.env.local`. `MONGODB_DB` is required. `ARENA_SESSION_SECRET` must contain at least 32 bytes. Do not commit `.env.local` or paste its values into logs or issue reports.
 
-The app uses `/en` for English and `/ta` for Tamil. The current Atlas database is named `arena`.
+The app uses `/en` for English and `/ta` for Tamil. The default database name is `arena`.
+
+The first account created on an empty database is assigned the `admin` role so a fresh installation can review notices and use the admin dashboard. All later accounts start as `organizer`. Client-supplied `role` and `verified` fields are ignored during registration.
 
 ## Checks
 
@@ -50,14 +54,12 @@ Review the dry-run counts and confirm the target database before applying it. Th
 
 ## Current web workflow
 
-- Signup, login, logout, organizer sessions, saved notices, reports, and contact submissions use MongoDB.
-- The public feed reads approved match notices only.
-- Organizer submissions can be stored as pending, but the current app does not yet provide a complete organizer publishing and admin review workflow.
-- Explore and notifications are currently empty states.
-- Likes, comments, and follows are not yet persisted between sessions or devices.
+- Signup, login, logout, sessions, profile editing, saved notices, reports, and contact submissions use MongoDB.
+- The public feed reads approved match notices only. Organizer submissions are stored as pending until approved from the admin dashboard (`/en/admin`).
+- Likes, comments, follows, notifications, stories, and direct messages are persisted in MongoDB.
+- Settings control message privacy (`everyone`, `followers`, `nobody`) and notification preferences; message privacy is enforced when starting and sending messages.
 - Account deletion currently records a request; it does not yet delete the account and associated data.
-
-These gaps should be resolved and tested in the web beta before Android packaging.
+- Media upload, reels, OTP/Google sign-in, and password reset require external provider credentials and are not enabled yet.
 
 ## Main routes
 
