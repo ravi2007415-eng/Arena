@@ -1,6 +1,7 @@
-const CACHE_NAME = "arena-shell-v3";
+const CACHE_NAME = "arena-shell-v4";
 const APP_SHELL = [
   "/en",
+  "/ta",
   "/offline",
   "/about",
   "/privacy",
@@ -8,6 +9,9 @@ const APP_SHELL = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
 ];
+// Only public pages are cached for offline navigation; signed-in pages and API
+// responses stay out of the cache so private data never lingers on shared devices.
+const PUBLIC_PAGES = new Set(["/", "/en", "/ta", "/offline", "/about", "/privacy", "/terms"]);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -40,9 +44,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && PUBLIC_PAGES.has(url.pathname)) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
           }
           return res;
         })
@@ -62,10 +66,60 @@ self.addEventListener("fetch", (event) => {
         fetch(event.request).then((res) => {
           if (res.ok && res.type === "basic") {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
           }
           return res;
         })
     )
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = {};
+  }
+  const locale = payload && payload.locale === "ta" ? "ta" : "en";
+  const ta = locale === "ta";
+  const page = payload && payload.page === "messages" ? "messages" : "notifications";
+  const title = page === "messages"
+    ? (ta ? "Arena · புதிய செய்தி" : "New message on Arena")
+    : (ta ? "Arena · புதிய அறிவிப்பு" : "New activity on Arena");
+  const body = page === "messages"
+    ? (ta ? "உங்களுக்கு புதிய செய்தி வந்துள்ளது. பதிலளிக்க தட்டவும்." : "You have a new message. Tap to reply.")
+    : (ta ? "உங்கள் பதிவுகள் அல்லது போட்டிகளில் புதிய செயல்பாடு உள்ளது." : "You have new activity on your posts or matches.");
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: page,
+      renotify: true,
+      data: { url: `/${locale}/${page}` },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const target = new URL(typeof data.url === "string" ? data.url : "/en/notifications", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
+      for (const client of clients) {
+        if (client.url.startsWith(self.location.origin)) {
+          try {
+            if ("navigate" in client && client.url !== target) await client.navigate(target);
+            if ("focus" in client) return client.focus();
+          } catch {
+            // Fall through to opening a new window.
+          }
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(target);
+      return undefined;
+    })
   );
 });

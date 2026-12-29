@@ -16,7 +16,7 @@ const CSP_HEADER = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  serverExternalPackages: ["mongodb"],
+  serverExternalPackages: ["mongodb", "sharp", "web-push", "mediabunny"],
   images: {
     formats: ["image/avif", "image/webp"],
   },

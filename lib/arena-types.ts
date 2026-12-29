@@ -41,10 +41,20 @@ export interface PostReply {
 }
 
 export interface PostComment extends PostReply {
+  authorId?: string;
+  parentId?: string;
+  liked?: boolean;
+  likes?: number;
   replies: PostReply[];
 }
 
 export interface FeedPost {
+  authorAvatar?: string;
+  archived?: boolean;
+  tournament?: boolean;
+  venue?: string;
+  views?: number;
+  result?: { home: string; away: string; a: number; b: number };
   id: string;
   type: PostType;
   authorId: string;
@@ -68,11 +78,13 @@ export interface FeedPost {
   comments: PostComment[];
   createdAt: string;
   approved: boolean;
-  status?: "pending" | "approved" | "rejected";
+  status?: "pending" | "approved" | "rejected" | "draft";
   isDraft?: boolean;
 }
 
 export interface Story {
+  video?: boolean;
+  highlight?: boolean;
   id: string;
   authorId: string;
   authorName: string;

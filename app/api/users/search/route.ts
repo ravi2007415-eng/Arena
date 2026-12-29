@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { audience, person } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -27,12 +28,14 @@ export async function GET(request: Request) {
   if (!db) return storageUnavailableResponse("People search is temporarily unavailable.");
 
   try {
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escaped = query.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const access = await audience(db, session.userId);
+    const match = { $regex: escaped, $options: "i" };
     const docs = await db
       .collection(MONGO_COLLECTIONS.profiles)
       .find(
-        { id: { $ne: session.userId }, displayName: { $regex: escaped, $options: "i" } },
-        { limit: 10, projection: { id: 1, displayName: 1, role: 1 } }
+        { id: { $nin: [session.userId, ...access.blocked] }, $or: [{ displayName: match }, { username: match }] },
+        { limit: 20, projection: { id: 1, displayName: 1, username: 1, avatarUrl: 1, verified: 1, role: 1 } }
       )
       .toArray();
 
@@ -41,7 +44,7 @@ export async function GET(request: Request) {
       data: docs.map((doc) => {
         const displayName = String(doc.displayName ?? "Arena user");
         const initials = displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
-        return { id: String(doc.id ?? doc._id), displayName, initials, role: String(doc.role ?? "viewer") };
+        return { ...person(doc), initials, role: String(doc.role ?? "viewer") };
       }),
     });
   } catch {

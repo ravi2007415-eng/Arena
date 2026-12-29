@@ -4,6 +4,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, MessageCircle, RefreshCw, Send, SquarePen, X } from "lucide-react";
 import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
+import Link from "next/link";
+import { upload } from "./community-client";
+import { MEDIA_TYPES } from "@/lib/post-media";
 
 interface Participant {
   id: string;
@@ -20,6 +23,10 @@ interface Conversation {
 }
 
 interface MessageItem {
+  mediaUrl?: string;
+  video?: boolean;
+  read?: boolean;
+  postId?: string;
   id: string;
   conversationId: string;
   senderId: string;
@@ -47,6 +54,10 @@ export function MessagesClient() {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [file,setFile] = useState<File>();
+  const [typing,setTyping] = useState(false);
+  const typed = useRef(0);
+  const pending = useRef(false);
   const [newOpen, setNewOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<SearchUser[]>([]);
@@ -88,23 +99,119 @@ export function MessagesClient() {
     return () => { active = false; };
   }, []);
 
+  // Realtime delivery over Server-Sent Events, with a slow polling fallback when
+  // the stream cannot connect (for example behind a buffering proxy).
   useEffect(() => {
-    if (!activeId) return;
+    if (!currentUser) return;
     let active = true;
-    const load = async () => {
+    let fetchingActive = false;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+
+    const loadList = async () => {
+      if (document.hidden || !navigator.onLine) return;
       try {
-        const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, { cache: "no-store" });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { data?: MessageItem[] };
-        if (active && Array.isArray(payload.data)) setMessages(payload.data);
+        const response = await fetch("/api/messages/conversations", { cache: "no-store" });
+        if (!active || !response.ok) return;
+        const payload = (await response.json()) as { data?: Conversation[] };
+        if (active && Array.isArray(payload.data)) setConversations(payload.data);
       } catch {
-        // Keep the last loaded messages when polling fails.
+        // The next stream event or reconnect will retry.
       }
     };
-    void load();
-    const interval = setInterval(() => { void load(); }, 5000);
-    return () => { active = false; clearInterval(interval); };
-  }, [activeId]);
+
+    const loadActive = async () => {
+      if (!activeId || document.hidden || fetchingActive || pending.current || !navigator.onLine) return;
+      fetchingActive = true;
+      try {
+        const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, { cache: "no-store" });
+        if ([401, 403, 404].includes(response.status)) {
+          if (active) {
+            setMessages([]);
+            setActiveId(null);
+          }
+          return;
+        }
+        if (!response.ok) return;
+        const payload = (await response.json()) as { data?: MessageItem[]; typing?: boolean };
+        const items = payload.data;
+        if (active && !pending.current && Array.isArray(items)) {
+          setTyping(!!payload.typing);
+          setMessages((old) =>
+            old.length === items.length && old.every((m, i) => m.id === items[i].id && m.read === items[i].read)
+              ? old
+              : items
+          );
+          // Reading a thread clears its unread badge; keep the shell counters in sync.
+          window.dispatchEvent(new Event("arena:activity"));
+        }
+      } catch {
+        // Keep the last loaded messages when a refresh fails.
+      } finally {
+        fetchingActive = false;
+      }
+    };
+
+    void loadActive();
+    const source =
+      typeof EventSource !== "undefined" && navigator.onLine
+        ? new EventSource(`/api/messages/stream${activeId ? `?conversation=${encodeURIComponent(activeId)}` : ""}`)
+        : null;
+
+    const onOpen = () => {
+      void loadList();
+      void loadActive();
+    };
+    const onConversations = () => {
+      void loadList();
+      window.dispatchEvent(new Event("arena:activity"));
+    };
+    const onMessages = () => {
+      void loadActive();
+      window.dispatchEvent(new Event("arena:activity"));
+    };
+    const ensureFallback = () => {
+      if (fallback) return;
+      fallback = setInterval(() => {
+        if (source?.readyState === 1) return;
+        void loadList();
+        void loadActive();
+      }, 6000);
+    };
+
+    if (source) {
+      source.addEventListener("open", onOpen);
+      source.addEventListener("conversations", onConversations);
+      source.addEventListener("messages", onMessages);
+      source.onerror = () => {
+        // EventSource reconnects on its own; poll slowly until it is back.
+        ensureFallback();
+        window.dispatchEvent(new Event("arena:activity"));
+      };
+    } else {
+      ensureFallback();
+      void loadList();
+    }
+
+    const onVisible = () => {
+      if (!document.hidden) {
+        void loadList();
+        void loadActive();
+      }
+    };
+    const onOnline = () => {
+      void loadList();
+      void loadActive();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
+    return () => {
+      active = false;
+      source?.close();
+      if (fallback) clearInterval(fallback);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [activeId, currentUser]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -132,6 +239,8 @@ export function MessagesClient() {
     ?? activeConversation?.participants[0];
 
   const openConversation = (id: string) => {
+    setFile(undefined);
+    setTyping(false);
     setActiveId(id);
     setMessages([]);
     setText("");
@@ -140,7 +249,8 @@ export function MessagesClient() {
   const handleSend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = text.trim();
-    if (!value || !activeId || sending) return;
+    if ((!value && !file) || !activeId || sending) return;
+    pending.current=true;
     setText("");
     setSending(true);
     const tempId = `local-${Date.now()}`;
@@ -157,8 +267,8 @@ export function MessagesClient() {
     try {
       const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: value }),
+        headers: file ? undefined : { "Content-Type": "application/json" },
+        body: file ? upload(file,{text:value}) : JSON.stringify({ text: value }),
       });
       const payload = (await response.json().catch(() => null)) as
         | { ok?: boolean; error?: string; data?: MessageItem }
@@ -167,6 +277,7 @@ export function MessagesClient() {
         throw new Error(payload?.error ?? "send failed");
       }
       const saved = payload.data;
+      setFile(undefined);
       setMessages((list) => list.map((message) => message.id === tempId ? saved : message));
       setConversations((list) => list.map((conversation) =>
         conversation.id === activeId
@@ -178,6 +289,7 @@ export function MessagesClient() {
       setText(value);
       showToast({ title: t("common.tryAgain"), variant: "error" });
     } finally {
+      pending.current=false;
       setSending(false);
     }
   };
@@ -212,7 +324,7 @@ export function MessagesClient() {
       {activeId ? (
         <>
           <header className="flex min-h-14 items-center gap-2 border-b border-[var(--border)] px-2">
-            <button type="button" onClick={() => setActiveId(null)} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
+            <button type="button" disabled={sending} onClick={() => setActiveId(null)} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
               <ArrowLeft className="h-5 w-5" />
             </button>
             <span className="grid size-9 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
@@ -220,7 +332,7 @@ export function MessagesClient() {
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{otherParticipant?.name ?? (ta ? "உரையாடல்" : "Conversation")}</p>
-              <p className="text-[11px] text-[var(--muted)]">{ta ? "செய்திகள்" : "Messages"}</p>
+              <p className="text-[11px] text-[var(--muted)]">{typing ? (ta?"தட்டச்சு செய்கிறார்…":"Typing…") : ta ? "செய்திகள்" : "Messages"}</p>
             </div>
           </header>
 
@@ -237,6 +349,11 @@ export function MessagesClient() {
                     <div className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm wrap-anywhere ${mine ? "bg-linear-to-br from-indigo-600 to-violet-600 text-white" : "bg-soft"}`}>
                       {!mine && <p className="mb-0.5 text-[11px] font-semibold opacity-80">{message.senderName}</p>}
                       <p className="whitespace-pre-line break-words">{message.text}</p>
+                      {message.postId && <Link className="block py-3 font-bold underline" href={`/${locale}/post/${message.postId}`}>{ta?"பதிவைப் பார்":"View shared post"} ↗</Link>}
+                      {message.mediaUrl && (message.video ? <video src={message.mediaUrl} className="max-h-60" controls playsInline preload="none"/> :
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img className="max-h-60 rounded-lg" src={message.mediaUrl} alt={ta?"புகைப்படம்":"Shared photo"} loading="lazy"/>)}
+                      {mine && message.read && <small>{ta?"பார்த்தார்":"Seen"} · </small>}
                       <time dateTime={message.createdAt} className={`mt-1 block text-[10px] ${mine ? "text-white/85" : "text-muted"}`}>
                         {formatRelativeMinutes(message.createdAt, locale)}
                       </time>
@@ -247,16 +364,28 @@ export function MessagesClient() {
             )}
           </div>
 
+          {file && <button className="min-h-11 truncate px-4 text-sm" onClick={()=>setFile(undefined)}>{file.name} ×</button>}
           <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2.5">
+            <label className="relative grid size-11 shrink-0 place-items-center rounded-full bg-soft text-xl focus-within:ring-2">+
+              <input type="file" accept={MEDIA_TYPES.join(",")} aria-label={ta?"படம் சேர்":"Attach media"} disabled={sending}
+                className="absolute inset-0 w-full cursor-pointer opacity-0" onChange={e=>{setFile(e.target.files?.[0]);e.target.value="";}}/>
+            </label>
             <input
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              disabled={sending}
+              onChange={(event) => {
+                setText(event.target.value);
+                if(Date.now()-typed.current>1800) {
+                  typed.current=Date.now();
+                  void fetch(`/api/messages/conversations/${activeId}`,{method:"PATCH"}).catch(()=>undefined);
+                }
+              }}
               maxLength={1000}
               aria-label={ta ? "செய்தி எழுது" : "Write a message"}
               placeholder={ta ? "செய்தி எழுது..." : "Write a message..."}
               className="h-11 min-w-0 flex-1 rounded-full border border-line bg-background px-4 text-sm focus:border-link"
             />
-            <button type="submit" disabled={!text.trim() || sending} aria-label={ta ? "அனுப்பு" : "Send"} className="grid size-11 place-items-center rounded-full bg-action text-white disabled:opacity-50">
+            <button type="submit" disabled={(!text.trim() && !file) || sending} aria-label={ta ? "அனுப்பு" : "Send"} className="grid size-11 place-items-center rounded-full bg-action text-white disabled:opacity-50">
               <Send className="h-5 w-5" />
             </button>
           </form>

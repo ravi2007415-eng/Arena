@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Db } from "mongodb";
 import { MONGO_COLLECTIONS } from "./mongodb";
 import { normalizeSettings } from "./settings";
+import { sendPush } from "./push";
 
 export type NotificationType = "like" | "comment" | "follow";
 
@@ -43,6 +44,7 @@ export async function createNotification(db: Db, input: NotificationInput): Prom
       read: false,
       createdAt: new Date().toISOString(),
     });
+    await sendPush(db, input.userId, "notifications");
   } catch {
     // Ignore notification failures.
   }

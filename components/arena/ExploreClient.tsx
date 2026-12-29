@@ -7,12 +7,17 @@ import { useFeed } from "./useFeed";
 import { PostThumbnail } from "./PostThumbnail";
 import { pickLocalized } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
+import { PeopleSearch } from "./People";
+import { SPORT_IDS } from "@/lib/sport-themes";
 
 export function ExploreClient() {
   const { locale, t, districts } = useArena();
   const ta = locale === "ta";
-  const { posts, loading, loadError, loadPosts } = useFeed();
   const [query, setQuery] = useState("");
+  const term = query.toLowerCase().trim();
+  const translated = term && (SPORT_IDS.find(id=>t(`sports.${id}`).toLowerCase()===term) ??
+    districts.find(d=>pickLocalized(d.name,locale).toLowerCase()===term)?.id ?? term);
+  const { posts, loading, loadError, loadPosts, end } = useFeed("feed",translated?`&q=${encodeURIComponent(translated)}`:"");
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -22,7 +27,7 @@ export function ExploreClient() {
         post.title?.en, post.title?.ta,
         post.content?.en, post.content?.ta,
         post.authorName?.en, post.authorName?.ta,
-        post.sport, t(`sports.${post.sport}`), post.districtId,
+        post.sport, t(`sports.${post.sport}`), post.districtId, post.venue,
         pickLocalized(districts.find(d => d.id === post.districtId)?.name, locale),
       ].filter(Boolean).join(" ").toLowerCase();
       return haystack.includes(needle);
@@ -41,12 +46,13 @@ export function ExploreClient() {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={ta ? "தேடு - விளையாட்டு, தலைப்பு, அமைப்பாளர்" : "Search sports, title, organizer"}
+          placeholder={ta ? "நபர், #குறிச்சொல், விளையாட்டு, இடம்" : "People, #tags, sports, places"}
           aria-label={ta ? "தேடு" : "Search"}
           className="h-11 w-full rounded-xl bg-soft pl-9 pr-4 text-sm"
         />
       </div>
 
+      <PeopleSearch query={query}/>
       {loading ? (
         <div className="mt-3 grid grid-cols-3 gap-1" aria-label={ta ? "ஏற்றுகிறது" : "Loading"}>
           {[0, 1, 2, 3, 4, 5].map((item) => (
@@ -87,6 +93,7 @@ export function ExploreClient() {
           )}
         </div>
       )}
+      <div ref={end}/>
     </section>
   );
 }

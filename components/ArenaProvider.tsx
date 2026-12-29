@@ -12,6 +12,7 @@ import {
 } from "react";
 import { DISTRICTS } from "@/lib/districts";
 import { translate } from "@/lib/i18n";
+import { removePushFromServer } from "./arena/push-client";
 import type {
   ArenaUser,
   Locale,
@@ -166,21 +167,32 @@ export function ArenaProvider({
     setToasts((items) => items.filter((item) => item.id !== id));
   }, []);
 
-  const logout = useCallback(() => {
-    void fetch("/api/auth/logout", { method: "POST" }).then((response) => {
-      if (!response.ok) throw new Error("Logout failed.");
-      setCurrentUser(null);
-      setSavedPostIds([]);
-      setSupportedPostIds([]);
-      setFollowedOrganizerIds([]);
-      setPostCommentsById({});
-      setPostLikeCounts({});
-    }).catch(() => {
-      showToast({ title: t("common.tryAgain"), variant: "error" });
-    });
-  }, [showToast, t]);
+  const clearSession = useCallback(() => {
+    setCurrentUser(null);
+    setSavedPostIds([]);
+    setSupportedPostIds([]);
+    setFollowedOrganizerIds([]);
+    setPostCommentsById({});
+    setPostLikeCounts({});
+    window.dispatchEvent(new Event("arena:activity"));
+  }, []);
 
-  const deleteCurrentUserAccount = useCallback(() => logout(), [logout]);
+  const logout = useCallback(() => {
+    // Unbind this browser's push endpoint while the session is still valid, then end the session.
+    void removePushFromServer()
+      .catch(() => undefined)
+      .then(() => fetch("/api/auth/logout", { method: "POST" }))
+      .then((response) => {
+        if (!response.ok) throw new Error("Logout failed.");
+        clearSession();
+      })
+      .catch(() => {
+        showToast({ title: t("common.tryAgain"), variant: "error" });
+      });
+  }, [clearSession, showToast, t]);
+
+  // Called after DELETE /api/account has already cleared the server session and erased the data.
+  const deleteCurrentUserAccount = clearSession;
 
   useEffect(() => {
     let active = true;

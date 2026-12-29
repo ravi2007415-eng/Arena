@@ -1,4 +1,5 @@
 import { detectMediaType, MEDIA_LIMIT } from "./post-media";
+import sharp from "sharp";
 
 export async function readPostInput(request: Request) {
   const type = request.headers.get("content-type") ?? "";
@@ -34,6 +35,20 @@ export async function readPostInput(request: Request) {
       const bytes = Buffer.from(await file.arrayBuffer());
       const mime = detectMediaType(bytes);
       if (!mime || file.type !== mime) return invalid();
+      if (mime.startsWith("image/")) {
+        const image = sharp(bytes, { limitInputPixels: 25000000, failOn: "warning" });
+        if (((await image.metadata()).pages ?? 1) !== 1) return invalid();
+        await image.resize(32, 32).raw().toBuffer();
+      } else {
+        const { Input, MP4, WEBM, BufferSource, EncodedPacketSink } = await import("mediabunny");
+        const input = new Input({ formats: [mime === "video/mp4" ? MP4 : WEBM], source: new BufferSource(bytes) });
+        try {
+          const track = await input.getPrimaryVideoTrack();
+          if (!track || !(await track.getCodec()) || !(await new EncodedPacketSink(track).getFirstPacket())) return invalid();
+          const pixels = await track.getDisplayWidth() * await track.getDisplayHeight();
+          if (!(pixels > 0 && pixels <= 16777216)) return invalid();
+        } finally { input.dispose(); }
+      }
       media = { bytes, mime };
       body = JSON.parse(post);
     } else {

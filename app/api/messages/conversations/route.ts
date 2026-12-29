@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { NextResponse } from "next/server";
+import { audience, fail } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
   try {
     const docs = await db
       .collection(MONGO_COLLECTIONS.conversations)
-      .find({ participantIds: session.userId }, { sort: { lastMessageAt: -1 }, limit: 50 })
+      .find({ participantIds: { $all: [session.userId], $nin: (await audience(db,session.userId)).noContact } }, { sort: { lastMessageAt: -1 }, limit: 50 })
       .toArray();
     return NextResponse.json({ ok: true, data: docs.map(toConversation) });
   } catch {
@@ -82,6 +83,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Person not found." }, { status: 404 });
     }
     const targetUserId = String(target.id ?? target._id);
+    if ((await audience(db,session.userId)).noContact.includes(targetUserId)) return fail("Messages unavailable.", 403);
     const targetName = String(target.displayName ?? "Arena user");
 
     const conversations = db.collection(MONGO_COLLECTIONS.conversations);
@@ -101,7 +103,7 @@ export async function POST(request: Request) {
         .findOne({ followerId: session.userId, targetId: targetUserId });
       if (!follows) {
         return NextResponse.json(
-          { ok: false, error: "This person only accepts messages from people they follow." },
+          { ok: false, error: "This person only accepts messages from their followers." },
           { status: 403 }
         );
       }
@@ -120,7 +122,9 @@ export async function POST(request: Request) {
       lastMessageAt: now,
       createdAt: now,
     };
-    await conversations.insertOne(doc);
+    await conversations.createIndex({ pairKey: 1 }, { unique: true, sparse: true });
+    const result = await conversations.findOneAndUpdate({ pairKey }, { $setOnInsert: doc }, { upsert: true, returnDocument: "after" });
+    if (result && result.id !== doc.id) return NextResponse.json({ ok: true, data: toConversation(result) });
     return NextResponse.json({ ok: true, data: toConversation(doc) }, { status: 201 });
   } catch {
     return storageUnavailableResponse("The conversation was not created.");

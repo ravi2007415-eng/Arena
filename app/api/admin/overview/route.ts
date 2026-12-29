@@ -16,18 +16,18 @@ export async function GET(request: Request) {
     const reports = db.collection(MONGO_COLLECTIONS.reports);
 
     const [users, totalPosts, pendingPosts, openReports] = await Promise.all([
-      profiles.countDocuments(),
+      profiles.countDocuments({ deleting: { $ne: true } }),
       posts.countDocuments(),
-      posts.countDocuments({ approved: false, status: { $ne: "rejected" } }),
+      posts.countDocuments({ approved: false, isDraft: { $ne: true }, archived: { $ne: true }, status: { $ne: "rejected" } }),
       reports.countDocuments({ status: "open" }),
     ]);
 
     const [pendingDocs, reportDocs, userDocs] = await Promise.all([
       posts
-        .find({ approved: false, status: { $ne: "rejected" } }, { projection: { media: 0 }, sort: { createdAt: -1 }, limit: 50 })
+        .find({ approved: false, isDraft: { $ne: true }, archived: { $ne: true }, status: { $ne: "rejected" } }, { projection: { media: 0 }, sort: { createdAt: -1 }, limit: 50 })
         .toArray(),
       reports.find({}, { sort: { createdAt: -1 }, limit: 50 }).toArray(),
-      profiles.find({}, { sort: { createdAt: -1 }, limit: 50 }).toArray(),
+      profiles.find({ deleting: { $ne: true } }, { projection: { id: 1, displayName: 1, email: 1, role: 1, suspended: 1, verified: 1, createdAt: 1 }, sort: { createdAt: -1 }, limit: 50 }).toArray(),
     ]);
 
     return NextResponse.json({
@@ -41,6 +41,7 @@ export async function GET(request: Request) {
         email: String(doc.email ?? ""),
         role: String(doc.role ?? "viewer"),
         suspended: doc.suspended === true,
+        verified: doc.verified === true,
         createdAt: String(doc.createdAt ?? ""),
       })),
     });

@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, Heart, MessageCircle, RefreshCw, UserPlus } from "lucide-react";
+import { Bell, BellRing, CheckCheck, Heart, MessageCircle, RefreshCw, UserPlus } from "lucide-react";
 import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 
-type NotificationType = "like" | "comment" | "follow";
+type NotificationType = "like" | "comment" | "follow" | "reminder";
 
 interface NotificationItem {
   id: string;
@@ -24,6 +24,7 @@ const TYPE_ICONS = {
   like: Heart,
   comment: MessageCircle,
   follow: UserPlus,
+  reminder: BellRing,
 } as const;
 
 export function NotificationsClient() {
@@ -82,11 +83,13 @@ export function NotificationsClient() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     }).catch(() => undefined);
+    window.dispatchEvent(new Event("arena:activity"));
   };
 
   const describe = (item: NotificationItem) => {
     if (item.type === "like") return ta ? "உங்கள் பதிவை விரும்பினார்" : "liked your post";
     if (item.type === "comment") return ta ? "உங்கள் பதிவில் கமெண்ட் செய்தார்" : "commented on your post";
+    if (item.type === "reminder") return ta ? "நினைவூட்டல்: நீங்கள் பதிவு செய்த போட்டி விரைவில் தொடங்குகிறது" : "reminder: a match you registered for starts soon";
     return ta ? "உங்களைப் பின்தொடர ஆரம்பித்தார்" : "started following you";
   };
 
@@ -147,6 +150,7 @@ export function NotificationsClient() {
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ id: item.id }),
                     }).catch(() => undefined);
+                    window.dispatchEvent(new Event("arena:activity"));
                   }}
                   className={`flex items-center gap-3 py-3 ${item.read ? "" : "bg-[var(--surface)]"}`}
                 >
@@ -154,7 +158,7 @@ export function NotificationsClient() {
                     {item.actorInitials || "AR"}
                     <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--background)]">
                       <Icon
-                        className={`size-4 ${item.type === "like" ? "fill-rose-500 text-rose-500" : "text-link"}`}
+                        className={`size-4 ${item.type === "like" ? "fill-rose-500 text-rose-500" : item.type === "reminder" ? "text-amber-500" : "text-link"}`}
                       />
                     </span>
                   </span>

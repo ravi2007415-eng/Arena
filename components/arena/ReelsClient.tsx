@@ -8,7 +8,7 @@ import { useFeed } from "./useFeed";
 
 export function ReelsClient() {
   const { locale, t } = useArena();
-  const { posts, loading, loadError, loadPosts } = useFeed("reels");
+  const { posts, loading, loadError, loadPosts, end } = useFeed("reels");
   const ta = locale === "ta";
   const create = ta ? "ரீல் உருவாக்கு" : "Create reel";
   return (
@@ -17,8 +17,7 @@ export function ReelsClient() {
         <h1 className="text-xl font-bold">{t("navigation.reels")}</h1>
         <Link href={`/${locale}/post?type=reel`} className="grid size-11 place-items-center" aria-label={create}><SquarePlus /></Link>
       </header>
-      {posts.length ? (
-        <div tabIndex={0} role="region" aria-label={t("navigation.reels")}
+        <div tabIndex={0} role="region" aria-label={t("navigation.reels")} hidden={!posts.length}
           className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain"
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -26,8 +25,9 @@ export function ReelsClient() {
             e.currentTarget.scrollBy({ top: e.currentTarget.clientHeight * (e.key === "ArrowDown" ? 1 : -1) });
           }}>
           {posts.map(post => <HomeFeedPostCard key={post.id} post={post} reel />)}
+          <div ref={end}/>
         </div>
-      ) : (
+      {!posts.length && (
         <div role="status" className="flex flex-1 flex-col items-center justify-center gap-4 px-5 text-center">
           <Clapperboard size={42} strokeWidth={1.4} />
           {loading ? t("social.loadingMatchNotices") : loadError ? (

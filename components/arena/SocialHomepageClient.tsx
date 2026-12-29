@@ -123,10 +123,11 @@ function WelcomeSlides() {
 export function SocialHomepageClient() {
   const { locale, t, districts, followedOrganizerIds } = useArena();
   const ta = locale === "ta";
-  const { posts, loading, loadError, loadPosts } = useFeed();
   const [tab, setTab] = useState(0);
   const [sport, setSport] = useState<SportId | "all">("all");
   const [district, setDistrict] = useState("all");
+  const { posts, loading, loadError, loadPosts, end } = useFeed("feed",
+    (sport!=="all"?`&sport=${sport}`:"")+(district!=="all"?`&districtId=${district}`:"")+(tab===1?"&following=1":tab===2?"&matches=1":""));
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLDivElement>(null);
@@ -200,6 +201,8 @@ export function SocialHomepageClient() {
             </div>
           </>
         )}
+        <div ref={end}/>
+        {posts.length>0 && loadError && <button className="arena-btn" onClick={loadPosts}>{t("common.tryAgain")}</button>}
       </section>
       <FeedSidebar posts={posts} onDistrict={id => { setDistrict(id); setVisible(PAGE_SIZE); window.scrollTo(0, 0); }}
         showFilters={() => { setOpen(true); window.scrollTo(0, 0); }} />

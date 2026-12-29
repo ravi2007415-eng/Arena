@@ -7,5 +7,5 @@ export function postIdFilter(postId: string) {
 }
 
 export function publishedPostFilter(postId: string) {
-  return { ...postIdFilter(postId), approved: true, isDraft: { $ne: true } };
+  return { ...postIdFilter(postId), approved: true, isDraft: { $ne: true }, archived: { $ne: true } };
 }

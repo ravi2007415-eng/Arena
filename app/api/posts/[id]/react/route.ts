@@ -3,7 +3,7 @@ import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-sessi
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { createNotification } from "@/lib/notifications";
-import { publishedPostFilter } from "@/lib/post-id";
+import { visiblePost } from "@/lib/community";
 
 export async function POST(
   request: Request,
@@ -34,9 +34,7 @@ export async function POST(
 
   try {
     const posts = db.collection(MONGO_COLLECTIONS.posts);
-    const post = await posts.findOne(publishedPostFilter(postId), {
-      projection: { supportCount: 1, authorId: 1, title: 1 },
-    });
+    const post = await visiblePost(db, postId, session.userId, true);
     if (!post) {
       return NextResponse.json({ ok: false, error: "Post not found." }, { status: 404 });
     }

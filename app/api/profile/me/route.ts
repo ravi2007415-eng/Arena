@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
-import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
+import { getMongoDb, MONGO_COLLECTIONS, isMongoDuplicateKeyError } from "@/lib/mongodb";
+import { readPostInput } from "@/lib/post-input";
+import { fail, member, ok, spam, text } from "@/lib/community";
+import sharp from "sharp";
 
 async function readSession(request: Request) {
   try {
@@ -36,6 +39,7 @@ export async function GET(request: Request) {
       db.collection(MONGO_COLLECTIONS.posts).countDocuments({
         authorId: session.userId,
         isDraft: { $ne: true },
+        archived: { $ne: true },
       }),
       db.collection(MONGO_COLLECTIONS.follows).countDocuments({ targetId: session.userId }),
       db.collection(MONGO_COLLECTIONS.follows).countDocuments({ followerId: session.userId }),
@@ -46,6 +50,11 @@ export async function GET(request: Request) {
       profile: {
         id: String(profile.id ?? profile._id),
         displayName: String(profile.displayName ?? ""),
+        username: profile.username ?? "",
+        private: profile.private === true,
+        sports: profile.sports ?? "",
+        position: profile.position ?? "",
+        achievements: profile.achievements ?? "",
         email: String(profile.email ?? ""),
         phone: String(profile.phone ?? ""),
         role: String(profile.role ?? "viewer"),
@@ -68,15 +77,25 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: false, error: "Sign in to edit your profile." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
-    displayName?: string;
-    bio?: string;
-  } | null;
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
 
   const updates: Record<string, unknown> = {};
+  if (body?.username !== undefined) {
+    const username = text(body.username).toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(username)) return fail("Username: 3–24 letters, numbers or underscores.");
+    updates.username = username;
+  }
+  if (typeof body?.private === "boolean") updates.private = body.private;
+  for (const key of ["sports", "position", "achievements"]) {
+    if (typeof body?.[key] === "string") {
+      const value = text(body[key], key === "achievements" ? 300 : 80);
+      if (spam(value)) return fail("That text looks like spam.");
+      updates[key] = value;
+    }
+  }
   if (typeof body?.displayName === "string") {
     const displayName = body.displayName.trim();
-    if (displayName.length < 2 || displayName.length > 80) {
+    if (displayName.length < 2 || displayName.length > 80 || spam(displayName)) {
       return NextResponse.json(
         { ok: false, error: "Display name must be between 2 and 80 characters." },
         { status: 400 }
@@ -89,6 +108,7 @@ export async function PATCH(request: Request) {
     if (bio.length > 200) {
       return NextResponse.json({ ok: false, error: "Bio must be 200 characters or fewer." }, { status: 400 });
     }
+    if (spam(bio)) return fail("That bio looks like spam.");
     updates.bio = bio;
   }
   if (Object.keys(updates).length === 0) {
@@ -100,6 +120,7 @@ export async function PATCH(request: Request) {
   if (!db) return storageUnavailableResponse("The profile was not updated.");
 
   try {
+    if (updates.username) await db.collection("profiles").createIndex({ username: 1 }, { unique: true, sparse: true });
     const result = await db
       .collection(MONGO_COLLECTIONS.profiles)
       .updateOne({ id: session.userId }, { $set: updates });
@@ -107,7 +128,20 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ ok: false, error: "Profile not found." }, { status: 404 });
     }
     return NextResponse.json({ ok: true, profile: updates });
-  } catch {
+  } catch (error) {
+    if (isMongoDuplicateKeyError(error)) return fail("Username taken.", 409);
     return storageUnavailableResponse("The profile was not updated.");
   }
+}
+
+export async function POST(request: Request) {
+  return member(request, async (db, user) => {
+    const input = await readPostInput(request);
+    if (input instanceof Response) return input;
+    if (!input.media?.mime.startsWith("image/")) return fail("Select a photo.");
+    const bytes = await sharp(input.media.bytes).rotate().resize(384, 384).webp().toBuffer();
+    const avatarUrl = `/api/files/avatar/${user.userId}?v=${Date.now()}`;
+    await db.collection("profiles").updateOne({ id: user.userId }, { $set: { avatarUrl, avatar: { bytes, mime: "image/webp" } } });
+    return ok({ avatarUrl });
+  });
 }

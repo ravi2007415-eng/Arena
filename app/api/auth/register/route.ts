@@ -27,6 +27,12 @@ export async function POST(request: Request) {
     phone?: string;
   } | null;
 
+  if (typeof body?.email !== "string" || typeof body.password !== "string" ||
+      (body.displayName !== undefined && typeof body.displayName !== "string") ||
+      (body.phone !== undefined && typeof body.phone !== "string") || body.password.length > 256 ||
+      body.email.length > 254 || (body.displayName?.length ?? 0) > 80) {
+    return NextResponse.json({ ok: false, error: "Invalid account details." }, { status: 400 });
+  }
   const email = normalizeEmail(body?.email ?? "");
   const password = body?.password ?? "";
   const displayName = (body?.displayName ?? "").trim() || email.split("@")[0];
@@ -78,6 +84,7 @@ export async function POST(request: Request) {
     }
 
     const userId = crypto.randomUUID();
+    await profiles.createIndex({ username: 1 }, { unique: true, sparse: true });
     // Bootstrap the very first account as administrator so a fresh installation
     // can review notices and manage the app without manual database edits.
     const isFirstAccount = (await profiles.countDocuments({}, { limit: 1 })) === 0;
@@ -85,6 +92,7 @@ export async function POST(request: Request) {
     const createdAt = new Date().toISOString();
     await profiles.insertOne({
       id: userId,
+      username: `player_${userId.slice(0, 12).replace("-", "")}`,
       email,
       displayName,
       phone: phone ?? "",

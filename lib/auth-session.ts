@@ -155,11 +155,12 @@ export async function getSessionUser(request?: Request): Promise<SessionPayload 
 
   try {
     const profiles = db.collection(MONGO_COLLECTIONS.profiles);
-    let profile = await profiles.findOne({ id: signed.userId });
+    const options = { projection: { id: 1, email: 1, displayName: 1, role: 1, suspended: 1, deleting: 1 } };
+    let profile = await profiles.findOne({ id: signed.userId }, options);
     if (!profile && ObjectId.isValid(signed.userId)) {
-      profile = await profiles.findOne({ _id: new ObjectId(signed.userId) });
+      profile = await profiles.findOne({ _id: new ObjectId(signed.userId) }, options);
     }
-    if (!profile || profile.suspended === true || !isUserRole(profile.role)) return null;
+    if (!profile || profile.suspended === true || profile.deleting || !isUserRole(profile.role)) return null;
 
     return {
       userId: String(profile.id ?? profile._id),

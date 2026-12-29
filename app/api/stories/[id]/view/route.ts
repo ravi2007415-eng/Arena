@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { audience, fail } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -26,9 +27,11 @@ export async function POST(
   if (!db) return storageUnavailableResponse("The story view was not saved.");
 
   try {
-    await db
+    const result = await db
       .collection(MONGO_COLLECTIONS.stories)
-      .updateOne({ id }, { $addToSet: { viewers: session.userId } });
+      .updateOne({ id, authorId: { $nin: (await audience(db, session.userId)).hidden },
+        $or: [{ expiresAt: { $gt: new Date().toISOString() } }, { highlight: true }] }, { $addToSet: { viewers: session.userId } });
+    if (!result.matchedCount) return fail("Story unavailable.", 404);
     return NextResponse.json({ ok: true });
   } catch {
     return storageUnavailableResponse("The story view was not saved.");

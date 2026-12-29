@@ -44,7 +44,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
   const [mediaUrl, setMediaUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
-  const [result, setResult] = useState<{ approved: boolean } | null>(null);
+  const [result, setResult] = useState<{ approved: boolean; draft: boolean } | null>(null);
 
   const titleValid = titleEn.trim().length >= 5;
 
@@ -66,6 +66,8 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const draft = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft";
+    const fields = new FormData(event.currentTarget);
     setFormError("");
     if (titleEn.trim().length < 5) {
       setFormError(t("social.titleMinLength"));
@@ -83,6 +85,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
     setSubmitting(true);
     try {
       const post = JSON.stringify({
+        draft, venue: fields.get("venue"), tournament: fields.has("tournament"),
         type: mediaPost ? (video ? "reel" : "photo") : "match",
         titleEn: titleEn.trim(),
         titleTa: titleTa.trim() || undefined,
@@ -112,7 +115,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
         showToast({ title: payload?.error ?? t("common.tryAgain"), variant: "error" });
         return;
       }
-      setResult({ approved: Boolean(payload.data?.approved) });
+      setResult({ approved: Boolean(payload.data?.approved), draft });
       resetForm();
     } catch {
       showToast({ title: t("common.tryAgain"), variant: "error" });
@@ -126,9 +129,10 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
       <section className="px-5 py-12 text-center" aria-live="polite">
         <Trophy className="mx-auto h-10 w-10 text-link" strokeWidth={1.6} />
         <h1 className="mt-4 text-lg font-semibold">
-          {result.approved ? t("social.publishSuccess") : t("social.publishPending")}
+          {result.draft ? (ta ? "வரைவு சேமிக்கப்பட்டது" : "Draft saved") : result.approved ? t("social.publishSuccess") : t("social.publishPending")}
         </h1>
         <div className="mt-6 flex flex-col items-center gap-3">
+          {result.draft && <Link className="arena-btn" href={`/${locale}/profile`}>{t("navigation.profile")}</Link>}
           <Link
             href={`/${locale}`}
             className="inline-flex min-h-11 items-center justify-center rounded-full bg-action px-5 text-sm font-semibold text-white"
@@ -362,6 +366,10 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
 
         {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
 
+        {!mediaPost && <div className="space-y-3 text-sm">
+          <label>{ta ? "மைதானம் மற்றும் முகவரி" : "Venue and address"}<input name="venue" maxLength={160} className="arena-field"/></label>
+          <label className="arena-row min-h-11"><input type="checkbox" name="tournament"/>{ta ? "தொடர் போட்டி · அணிப் பதிவு" : "Tournament · Team applications"}</label>
+        </div>}
         <p className="text-xs text-[var(--muted)]">{t("social.approvalNote")}</p>
 
         <button
@@ -372,6 +380,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
           <CirclePlus className="h-4 w-4" />
           {submitting ? t("social.publishing") : t("social.publishNotice")}
         </button>
+        <button type="submit" value="draft" disabled={submitting || Boolean(file && !previewReady)} className="arena-btn w-full">{ta ? "வரைவாகச் சேமி" : "Save draft"}</button>
 
         {!mediaPost && <p className="flex items-center justify-center gap-3 text-xs text-[var(--muted)]">
           <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{t("social.fieldDistrict")}</span>

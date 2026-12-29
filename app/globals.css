@@ -145,6 +145,31 @@ h1, h2, h3, h4 {
   scrollbar-width: none;
 }
 
+@layer components {
+  .arena-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+    min-height: 44px; padding: .55rem .85rem; font-size: .84rem; font-weight: 650;
+    border-radius: .75rem; background: var(--surface-elevated); border: 1px solid var(--border);
+    overflow-wrap: anywhere; transition: background-color .15s, transform .15s;
+  }
+  .arena-btn:active { transform: scale(.97); }
+  .arena-btn:disabled { opacity: .55; }
+  .arena-field {
+    display: block; min-height: 44px; width: 100%; min-width: 0; margin-block: .3rem;
+    background: var(--background); border: 1px solid var(--border); padding: .6rem .8rem;
+    font-size: 1rem; font-weight: 400; border-radius: .7rem;
+  }
+  .arena-panel { padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; overflow-wrap: anywhere; }
+  .arena-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes arenaEnter { from { opacity: .35; } to { opacity: 1; } }
+  main > div > section, main > div > div { animation: arenaEnter .2s ease-out; }
+}
+@media (max-width: 640px) {
+  input:not([type="checkbox"], [type="radio"]), textarea, select { font-size: 16px; }
+}
+
 @keyframes arenaLikePop {
   0% {
     scale: 0.35;

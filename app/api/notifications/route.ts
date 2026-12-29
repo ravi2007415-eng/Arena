@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { audience } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -15,7 +16,7 @@ async function readSession(request: Request) {
 }
 
 function toItem(doc: Record<string, unknown>) {
-  const type = doc.type === "like" || doc.type === "comment" || doc.type === "follow"
+  const type = doc.type === "like" || doc.type === "comment" || doc.type === "follow" || doc.type === "reminder"
     ? doc.type
     : "follow";
   return {
@@ -43,11 +44,12 @@ export async function GET(request: Request) {
 
   try {
     const collection = db.collection(MONGO_COLLECTIONS.notifications);
+    const filter = { userId: session.userId, actorId: { $nin: (await audience(db,session.userId)).noContact } };
     const [docs, unread] = await Promise.all([
       collection
-        .find({ userId: session.userId }, { sort: { createdAt: -1 }, limit: 50 })
+        .find(filter, { sort: { createdAt: -1 }, limit: 50 })
         .toArray(),
-      collection.countDocuments({ userId: session.userId, read: false }),
+      collection.countDocuments({ ...filter, read: false }),
     ]);
     return NextResponse.json({ ok: true, data: docs.map(toItem), unread });
   } catch {

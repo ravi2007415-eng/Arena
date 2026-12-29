@@ -21,7 +21,7 @@ export async function PATCH(
   if (!db) return storageUnavailableResponse("The post was not updated.");
 
   try {
-    const result = await db.collection(MONGO_COLLECTIONS.posts).updateOne(postIdFilter(id), {
+    const result = await db.collection(MONGO_COLLECTIONS.posts).updateOne({ ...postIdFilter(id), isDraft: { $ne: true }, archived: { $ne: true } }, {
       $set: {
         approved: body.action === "approve",
         status: body.action === "approve" ? "approved" : "rejected",

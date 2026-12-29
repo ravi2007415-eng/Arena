@@ -3,6 +3,7 @@ import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-sessi
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { createNotification } from "@/lib/notifications";
+import { audience, fail, ok } from "@/lib/community";
 
 export async function POST(request: Request) {
   let session;
@@ -32,12 +33,19 @@ export async function POST(request: Request) {
 
   try {
     const collection = db.collection(MONGO_COLLECTIONS.follows);
+    const target = await db.collection("profiles").findOne({ id: targetId }, { projection: { private: 1 } });
+    if (!target || (await audience(db, session.userId)).blocked.includes(targetId)) return fail("Profile unavailable.", 404);
+    const pair = { followerId: session.userId, targetId };
     const existing = await collection.findOne({ followerId: session.userId, targetId });
     const shouldFollow = body?.action
       ? body.action === "follow"
       : !existing;
 
     if (shouldFollow) {
+      if (target.private && !existing) {
+        await db.collection("requests").updateOne(pair, { $setOnInsert: pair }, { upsert: true });
+        return ok({ following: false, requested: true });
+      }
       const result = await collection.updateOne(
         { followerId: session.userId, targetId },
         {
@@ -60,6 +68,7 @@ export async function POST(request: Request) {
         });
       }
     } else {
+      await db.collection("requests").deleteMany(pair);
       await collection.deleteOne({ followerId: session.userId, targetId });
     }
 

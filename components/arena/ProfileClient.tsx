@@ -7,8 +7,15 @@ import type { FeedPost } from "@/lib/arena-types";
 import { pickLocalized } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 import { PostThumbnail } from "./PostThumbnail";
+import { MyConnections } from "./People";
+import { upload, useAction, write } from "./community-client";
 
 interface ProfileData {
+  username?: string;
+  private?: boolean;
+  sports?: string;
+  position?: string;
+  achievements?: string;
   id: string;
   displayName: string;
   email: string;
@@ -42,7 +49,8 @@ export function ProfileClient() {
   const [stats, setStats] = useState<ProfileStats | null>(null);
   const [ownPosts, setOwnPosts] = useState<FeedPost[]>([]);
   const [savedPosts, setSavedPosts] = useState<FeedPost[]>([]);
-  const [tab, setTab] = useState<"posts" | "reels" | "saved">("posts");
+  const [tab, setTab] = useState<"posts" | "reels" | "saved" | "drafts" | "archive">("posts");
+  const { run, busy } = useAction();
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [bioDraft, setBioDraft] = useState("");
@@ -75,7 +83,7 @@ export function ProfileClient() {
     void (async () => {
       try {
         const [ownRes, savedRes] = await Promise.all([
-          fetch(`/api/posts?type=feed&authorId=${encodeURIComponent(currentUser.id)}`, { cache: "no-store" }),
+          fetch(`/api/posts?type=feed&library=1&authorId=${encodeURIComponent(currentUser.id)}`, { cache: "no-store" }),
           fetch("/api/saved?include=posts", { cache: "no-store" }),
         ]);
         if (!active) return;
@@ -97,9 +105,10 @@ export function ProfileClient() {
   }, [currentUser]);
 
   const gridPosts = useMemo(() => {
-    if (tab === "reels") return ownPosts.filter(post => post.mediaKind === "video");
+    if (tab === "drafts") return ownPosts.filter(p => p.isDraft && !p.archived);
+    if (tab === "archive") return ownPosts.filter(p => p.archived);
     if (tab === "saved") return savedPosts;
-    return ownPosts;
+    return ownPosts.filter(p => !p.archived && !p.isDraft && (tab !== "reels" || p.mediaKind === "video"));
   }, [tab, ownPosts, savedPosts]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -132,23 +141,26 @@ export function ProfileClient() {
 
   const handleProfileSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const fields = new FormData(event.currentTarget);
     setSaving(true);
     try {
       const response = await fetch("/api/profile/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: nameDraft, bio: bioDraft }),
+        body: JSON.stringify({ displayName: nameDraft, bio: bioDraft, username: fields.get("username") || undefined,
+          private: fields.has("private"), position: fields.get("position"), sports: fields.get("sports"), achievements: fields.get("achievements") }),
       });
       const payload = (await response.json().catch(() => null)) as
         | { ok?: boolean; error?: string; profile?: Partial<ProfileData> }
         | null;
       if (!response.ok || !payload?.ok) {
-        showToast({ title: payload?.error ?? (ta ? "சேமிக்க முடியவில்லை." : "Could not save."), variant: "error" });
+        showToast({ title: response.status === 409 ? (ta ? "பயனர்பெயர் ஏற்கனவே உள்ளது." : "Username taken.") : (ta ? "சேமிக்க முடியவில்லை." : "Could not save."), variant: "error" });
         return;
       }
       setProfile((previous) => previous
         ? {
             ...previous,
+            ...payload.profile,
             displayName: payload.profile?.displayName ?? nameDraft,
             bio: payload.profile?.bio ?? bioDraft,
           }
@@ -180,6 +192,9 @@ export function ProfileClient() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-lg font-semibold">{displayNameValue}</p>
+            {profile && <Link className="block truncate text-sm text-link" href={`/${locale}/u/${profile.username ? `@${profile.username}` : profile.id}`}>
+              {profile.username ? `@${profile.username}` : (ta ? "என் பக்கம்" : "View profile")}
+            </Link>}
             <p className="truncate text-sm text-[var(--muted)]">{profile?.email || currentUser.email}</p>
             <p className="mt-1 text-xs capitalize text-[var(--muted)]">{role}</p>
           </div>
@@ -206,6 +221,19 @@ export function ProfileClient() {
 
         {editing ? (
           <form onSubmit={handleProfileSave} className="mt-4 space-y-3 rounded-xl border border-[var(--border)] p-3">
+            <label className="block text-sm">{ta ? "சுயவிவரப் படம்" : "Profile photo"}
+              <input className="arena-field" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (file) void run(async () => {
+                    const { avatarUrl } = await write<{ avatarUrl: string }>("/api/profile/me", upload(file));
+                    setProfile(p => p ? { ...p, avatarUrl } : p);
+                  });
+                }}/>
+            </label>
+            <label className="block text-sm">{ta ? "பயனர்பெயர்" : "Username"}
+              <input name="username" className="arena-field" defaultValue={profile?.username} pattern="[a-zA-Z0-9_]{3,24}" maxLength={24} required/>
+            </label>
             <label className="block text-sm font-medium">
               {ta ? "பெயர்" : "Name"}
               <input
@@ -219,7 +247,7 @@ export function ProfileClient() {
               />
             </label>
             <label className="block text-sm font-medium">
-              Bio
+              {ta ? "அறிமுகம்" : "Bio"}
               <textarea
                 rows={3}
                 maxLength={200}
@@ -230,6 +258,12 @@ export function ProfileClient() {
                 className="mt-1.5 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
               />
             </label>
+            {(["sports","position","achievements"] as const).map((key,i) => <label className="block text-sm" key={key}>
+              {(ta ? ["விளையாட்டுகள்","ஆடும் நிலை","சாதனைகள்"] : ["Sports","Position","Achievements"])[i]}
+              <input name={key} className="arena-field" defaultValue={profile?.[key]} maxLength={i===2?300:80}/>
+            </label>)}
+            <label className="arena-row min-h-11 text-sm"><input name="private" type="checkbox" defaultChecked={profile?.private}/>
+              {ta ? "தனிப்பட்ட கணக்கு" : "Private account"}</label>
             <div className="flex gap-2">
               <button type="submit" disabled={saving} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-60">
                 <Check className="h-4 w-4" />
@@ -263,7 +297,12 @@ export function ProfileClient() {
           </button>
         )}
 
-        <div className="mt-5 grid grid-cols-3 border-b border-line">
+        <MyConnections id={currentUser.id}/>
+        <div className="arena-row justify-center">
+          <button className="arena-btn" aria-pressed={tab==="drafts"} onClick={()=>setTab("drafts")}>{ta ? "வரைவுகள்" : "Drafts"}</button>
+          <button className="arena-btn" aria-pressed={tab==="archive"} onClick={()=>setTab("archive")}>{ta ? "காப்பகம்" : "Archive"}</button>
+        </div>
+        <div className="mt-3 grid grid-cols-3 border-b border-line">
           <button
             type="button"
             aria-pressed={tab === "posts"}
@@ -296,7 +335,7 @@ export function ProfileClient() {
                 className="relative block aspect-[3/4] overflow-hidden bg-soft"
               >
                 <PostThumbnail post={post} />
-                {!post.approved && (
+                {!post.approved && !post.isDraft && (
                   <span className="absolute left-1 top-1 rounded bg-[#C8102E] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
                     {post.status === "rejected" ? (ta ? "நிராகரிப்பு" : "Rejected") : (ta ? "காத்திருப்பு" : "Pending")}
                   </span>
@@ -306,7 +345,7 @@ export function ProfileClient() {
           </div>
         ) : (
           <p className="py-10 text-center text-sm text-[var(--muted)]">
-            {tab === "reels" ? (ta ? "இன்னும் ரீல்ஸ் இல்லை." : "No reels yet.") : tab === "posts"
+            {tab === "archive" || tab === "drafts" ? (ta ? "பதிவுகள் இல்லை." : "No posts here yet.") : tab === "reels" ? (ta ? "இன்னும் ரீல்ஸ் இல்லை." : "No reels yet.") : tab === "posts"
               ? (ta ? "இன்னும் பதிவுகள் இல்லை." : "No posts yet.")
               : (ta ? "சேமித்தவை இல்லை." : "Nothing saved yet.")}
           </p>

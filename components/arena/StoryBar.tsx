@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import type { SportId, Story } from "@/lib/arena-types";
 import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
+import { upload, useAction, write, type Person } from "./community-client";
+import { MEDIA_TYPES } from "@/lib/post-media";
 
 const SEEN_KEY = "arena_seen_stories_v1";
 const STORY_DURATION_MS = 5000;
@@ -31,6 +33,9 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
   const [createOpen, setCreateOpen] = useState(false);
   const [storyText, setStoryText] = useState("");
   const [storyMedia, setStoryMedia] = useState("");
+  const [file, setFile] = useState<File>();
+  const [viewers,setViewers] = useState<Person[]>();
+  const {run} = useAction();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -97,10 +102,10 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
   }, [groups, viewerGroup, viewerIndex]);
 
   useEffect(() => {
-    if (viewerGroup === null) return;
+    if (viewerGroup === null || viewers || activeStory?.video) return;
     const timer = setTimeout(goNext, STORY_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [viewerGroup, viewerIndex, goNext]);
+  }, [viewerGroup, viewerIndex, goNext, viewers, activeStory?.video]);
 
   useEffect(() => {
     if (!activeStory) return;
@@ -134,6 +139,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
   }, [viewerGroup, goNext, goPrev]);
 
   const openGroup = (index: number) => {
+    setViewers(undefined);
     setViewerGroup(index);
     setViewerIndex(0);
   };
@@ -146,13 +152,13 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
     }
     const text = storyText.trim();
     const mediaUrl = storyMedia.trim();
-    if (!text && !mediaUrl) return;
+    if (!text && !mediaUrl && !file) return;
     setSubmitting(true);
     try {
       const response = await fetch("/api/stories", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: text || undefined, mediaUrl: mediaUrl || undefined }),
+        headers: file ? undefined : { "Content-Type": "application/json" },
+        body: file ? upload(file,{text}) : JSON.stringify({ text: text || undefined, mediaUrl: mediaUrl || undefined }),
       });
       const payload = (await response.json().catch(() => null)) as
         | { ok?: boolean; error?: string; data?: Story }
@@ -164,6 +170,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
       setStories((list) => [...list, payload.data as Story]);
       setStoryText("");
       setStoryMedia("");
+      setFile(undefined);
       setCreateOpen(false);
       showToast({ title: ta ? "ஸ்டோரி பகிரப்பட்டது." : "Story shared.", variant: "success" });
     } catch {
@@ -208,7 +215,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
                 >
                   <span className="story-ring size-[70px] rounded-full">
                     <span className="flex size-full items-center justify-center overflow-hidden rounded-full bg-action text-sm font-bold text-white">
-                      {group.stories[0]?.mediaUrl ? (
+                      {group.stories[0]?.mediaUrl && !group.stories[0].video ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={group.stories[0].mediaUrl} alt="" className="size-full object-cover" />
                       ) : group.authorInitials || "AR"}
@@ -258,8 +265,12 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
               placeholder={ta ? "என்ன நடக்கிறது?" : "What's happening?"}
               className="mt-2 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
             />
+            <label className="block pt-2 text-xs">{t("social.mediaHint")}
+              <input type="file" accept={MEDIA_TYPES.join(",")} className="arena-field" onChange={e=>setFile(e.target.files?.[0])}/>
+            </label>
             <input
               type="url"
+              disabled={!!file}
               inputMode="url"
               value={storyMedia}
               onChange={(event) => setStoryMedia(event.target.value)}
@@ -268,7 +279,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
             />
             <button
               type="submit"
-              disabled={submitting || (!storyText.trim() && !storyMedia.trim())}
+              disabled={submitting || (!storyText.trim() && !storyMedia.trim() && !file)}
               className="mt-3 min-h-11 w-full rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-50"
             >
               {submitting ? (ta ? "பகிர்கிறது…" : "Sharing…") : (ta ? "ஸ்டோரி பகிர்" : "Share story")}
@@ -279,7 +290,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
 
       {activeGroup && activeStory && (
         <div className="fixed inset-0 z-[80] flex flex-col bg-[#0B0C0C] text-white" role="dialog" aria-modal="true" aria-label={ta ? "ஸ்டோரி" : "Story"}>
-          <div className="mx-auto flex w-full max-w-[470px] flex-1 flex-col px-2 pb-3 pt-2">
+          <div className="mx-auto flex min-h-0 w-full max-w-[470px] flex-1 flex-col px-2 pb-3 pt-2">
             <div className="flex gap-1" aria-hidden="true">
               {activeGroup.stories.map((story, index) => (
                 <span key={story.id} className="h-0.5 flex-1 overflow-hidden rounded bg-white/30">
@@ -306,7 +317,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
               </button>
             </div>
             <div className="relative mt-2 min-h-0 flex-1 overflow-hidden rounded-lg">
-              {activeStory.mediaUrl ? (
+              {activeStory.video ? <video key={activeStory.id} controls playsInline autoPlay muted onEnded={goNext} className="size-full object-contain" src={activeStory.mediaUrl}/> : activeStory.mediaUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={activeStory.mediaUrl} alt="" className="h-full w-full object-contain" />
               ) : (
@@ -317,9 +328,21 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
               {activeStory.mediaUrl && activeStory.text && (
                 <p className="absolute inset-x-0 bottom-0 bg-black/55 p-3 text-sm">{activeStory.text}</p>
               )}
-              <button type="button" aria-label={ta ? "முந்தையது" : "Previous story"} onClick={goPrev} className="absolute inset-y-0 left-0 w-1/3" />
-              <button type="button" aria-label={ta ? "அடுத்தது" : "Next story"} onClick={goNext} className="absolute inset-y-0 right-0 w-2/3" />
+              <button type="button" aria-label={ta ? "முந்தையது" : "Previous story"} onClick={()=>{setViewers(undefined);goPrev();}} className="absolute top-0 bottom-16 left-0 w-1/3" />
+              <button type="button" aria-label={ta ? "அடுத்தது" : "Next story"} onClick={()=>{setViewers(undefined);goNext();}} className="absolute top-0 bottom-16 right-0 w-2/3" />
             </div>
+            {activeStory.authorId === currentUser?.id && <div className="text-sm">
+              <div className="arena-row justify-between">
+                <button className="min-h-11" onClick={()=>viewers ? setViewers(undefined) : run(async()=>{
+                  const res=await write<{viewers:Person[]}>("/api/stories",{id:activeStory.id},"PATCH");setViewers(res.viewers);
+                })}>{ta?"பார்த்தவர்கள்":"Viewers"} {viewers?.length}</button>
+                <button className="min-h-11" onClick={()=>run(async()=>{
+                  const res=await write<{highlight:boolean}>("/api/stories",{id:activeStory.id,highlight:!activeStory.highlight},"PATCH");
+                  setStories(items=>items.map(s=>s.id===activeStory.id?{...s,highlight:res.highlight}:s));
+                })}>{activeStory.highlight?"★":"☆"} {ta?"சிறப்புத் தொகுப்பு":"Highlight"}</button>
+              </div>
+              {viewers && <div className="max-h-32 overflow-auto">{viewers.map(p=><p key={p.id}>{p.displayName}</p>)}</div>}
+            </div>}
           </div>
         </div>
       )}

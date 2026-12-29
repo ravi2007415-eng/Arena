@@ -4,8 +4,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Bell, Check, KeyRound, LogOut, MessageCircle, ShieldAlert, UserRound } from "lucide-react";
 import { useArena } from "../ArenaProvider";
+import { disablePush, enablePush, pushIsSubscribed, pushSupported } from "./push-client";
 
 type MessagePermission = "everyone" | "followers" | "nobody";
+type PushState = "loading" | "unsupported" | "off" | "on" | "denied" | "busy";
 
 interface Settings {
   allowMessages: MessagePermission;
@@ -33,6 +35,8 @@ export function SettingsClient() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
+  const [pushState, setPushState] = useState<PushState>("loading");
+  const [pushConfigured, setPushConfigured] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -56,6 +60,56 @@ export function SettingsClient() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      if (!pushSupported()) {
+        if (active) setPushState("unsupported");
+        return;
+      }
+      try {
+        const response = await fetch("/api/activity", { cache: "no-store" });
+        const payload = (await response.json().catch(() => null)) as { key?: string | null } | null;
+        if (!active) return;
+        if (!response.ok || !payload?.key) {
+          setPushConfigured(false);
+          setPushState("off");
+          return;
+        }
+        if (Notification.permission === "denied") {
+          setPushState("denied");
+          return;
+        }
+        setPushState((await pushIsSubscribed()) ? "on" : "off");
+      } catch {
+        if (active) setPushState("off");
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const togglePush = async () => {
+    if (pushState === "busy" || pushState === "loading") return;
+    const wasOn = pushState === "on";
+    setPushState("busy");
+    try {
+      if (wasOn) {
+        await disablePush();
+        setPushState("off");
+        showToast({ title: ta ? "புஷ் அறிவிப்புகள் அணைக்கப்பட்டன." : "Push notifications turned off.", variant: "info" });
+      } else {
+        await enablePush(locale === "ta" ? "ta" : "en");
+        setPushState("on");
+        showToast({ title: ta ? "புஷ் அறிவிப்புகள் இயக்கப்பட்டன." : "Push notifications turned on.", variant: "success" });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (typeof Notification !== "undefined" && Notification.permission === "denied") setPushState("denied");
+      else setPushState(wasOn ? "on" : (await pushIsSubscribed()) ? "on" : "off");
+      showToast({ title: message || t("common.tryAgain"), variant: "error" });
+    }
+  };
 
   const updateSetting = async (patch: Partial<Settings>, key: string) => {
     if (!settings) return;
@@ -249,6 +303,39 @@ export function SettingsClient() {
             {renderToggle("notifyLikes", ta ? "லைக்குகள்" : "Likes")}
             {renderToggle("notifyComments", ta ? "கமெண்ட்கள்" : "Comments")}
             {renderToggle("notifyFollows", ta ? "புதிய பின்தொடர்பவர்கள்" : "New followers")}
+          </div>
+          <div className="mt-3 border-t border-[var(--border)] pt-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{ta ? "உலாவி புஷ் அறிவிப்புகள்" : "Browser push notifications"}</p>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">
+                  {pushState === "loading"
+                    ? "…"
+                    : pushState === "unsupported"
+                      ? (ta ? "இந்த உலாவி புஷ் அறிவிப்புகளை ஆதரிக்கவில்லை." : "This browser does not support push notifications.")
+                      : !pushConfigured
+                        ? (ta ? "இந்த சேவையகத்தில் புஷ் அறிவிப்புகள் இன்னும் அமைக்கப்படவில்லை." : "Push notifications are not configured on this server yet.")
+                        : pushState === "denied"
+                          ? (ta ? "அறிவிப்புகள் தடுக்கப்பட்டுள்ளன. உலாவி தள அமைப்புகளில் அனுமதிக்கவும்." : "Notifications are blocked. Allow them in your browser site settings.")
+                          : pushState === "on"
+                            ? (ta ? "செய்திகள் மற்றும் அறிவிப்புகளுக்கு இந்தச் சாதனத்தில் புஷ் இயக்கப்பட்டுள்ளது." : "Push is on for this device for messages and activity.")
+                            : (ta ? "Arena மூடப்பட்டிருக்கும்போது கூட செய்திகள் மற்றும் புதிய செயல்பாடுகளுக்கு அறிவிப்பு பெறுங்கள்." : "Get notified about new messages and activity even when Arena is closed.")}
+                </p>
+              </div>
+              {pushConfigured && (pushState === "on" || pushState === "off" || pushState === "busy") && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={pushState === "on"}
+                  aria-label={ta ? "உலாவி புஷ் அறிவிப்புகள்" : "Browser push notifications"}
+                  disabled={pushState === "busy"}
+                  onClick={() => void togglePush()}
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${pushState === "on" ? "bg-action" : "bg-line"} disabled:opacity-60`}
+                >
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${pushState === "on" ? "left-[22px]" : "left-0.5"}`} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

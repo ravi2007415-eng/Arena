@@ -1,21 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, FileQuestion, RefreshCw } from "lucide-react";
 import type { FeedPost } from "@/lib/arena-types";
 import { useArena } from "../ArenaProvider";
 import { HomeFeedPostCard } from "./HomeFeedPostCard";
+import { PostTools } from "./PostTools";
+import { MatchActions } from "./Sports";
 
 export function PostDetailClient({ postId }: { postId: string }) {
-  const { locale } = useArena();
+  const { locale, currentUser } = useArena();
   const ta = locale === "ta";
   const [post, setPost] = useState<FeedPost | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
-  const loadPost = () => {
+  const loadPost = useCallback(() => {
     setLoading(true);
     setNotFound(false);
     setLoadError(false);
@@ -32,7 +34,7 @@ export function PostDetailClient({ postId }: { postId: string }) {
       })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-  };
+  }, [postId]);
 
   useEffect(() => {
     let active = true;
@@ -53,6 +55,14 @@ export function PostDetailClient({ postId }: { postId: string }) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [postId]);
+
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === postId) loadPost();
+    };
+    window.addEventListener("arena:post-updated", onUpdated);
+    return () => window.removeEventListener("arena:post-updated", onUpdated);
+  }, [postId, loadPost]);
 
   return (
     <section aria-labelledby="post-detail-title">
@@ -81,7 +91,11 @@ export function PostDetailClient({ postId }: { postId: string }) {
           <div className="aspect-[4/5] w-full bg-[var(--surface-elevated)]" />
         </div>
       ) : post ? (
-        <HomeFeedPostCard post={post} />
+        <>
+          {currentUser?.id === post.authorId && <PostTools post={post}/>}
+          <HomeFeedPostCard post={post} />
+          {post.type === "match" && post.approved && !post.archived && !post.isDraft && <MatchActions post={post}/>}
+        </>
       ) : (
         <div className="flex min-h-[45vh] flex-col items-center justify-center px-5 text-center">
           <FileQuestion className="h-7 w-7 text-[var(--muted)]" strokeWidth={1.6} />
