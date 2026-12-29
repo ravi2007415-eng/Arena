@@ -36,7 +36,12 @@ const client = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });
 try {
   await client.connect();
   const profiles = client.db(dbName).collection("profiles");
-  const existing = new Set((await profiles.listIndexes().toArray()).map((index) => index.name));
+  const indexes = await profiles.listIndexes().toArray().catch((error) => {
+    // On a fresh database createIndex creates the profiles collection as well.
+    if (error.codeName === "NamespaceNotFound") return [];
+    throw error;
+  });
+  const existing = new Set(indexes.map((index) => index.name));
   if (!existing.has("uniq_profiles_email_ci")) {
     await profiles.createIndex(
       { email: 1 },

@@ -5,7 +5,7 @@ import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-sessi
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { createNotification } from "@/lib/notifications";
-import { postIdFilter } from "@/lib/post-id";
+import { publishedPostFilter } from "@/lib/post-id";
 
 function toComment(doc: Record<string, unknown>): PostComment {
   const authorName = (doc.authorName ?? { en: "Arena user", ta: "Arena user" }) as PostComment["authorName"];
@@ -31,11 +31,15 @@ export async function GET(
   if (!db) return storageUnavailableResponse("Comments are temporarily unavailable.");
 
   try {
+    const post = await db.collection(MONGO_COLLECTIONS.posts).findOne(publishedPostFilter(postId), {
+      projection: { _id: 1 },
+    });
+    if (!post) return NextResponse.json({ ok: false, error: "Post not found." }, { status: 404 });
     const docs = await db
       .collection(MONGO_COLLECTIONS.comments)
-      .find({ postId }, { sort: { createdAt: 1 }, limit: 200 })
+      .find({ postId }, { sort: { createdAt: -1, _id: -1 }, limit: 200 })
       .toArray();
-    return NextResponse.json({ ok: true, data: docs.map((doc) => toComment(doc)) });
+    return NextResponse.json({ ok: true, data: docs.reverse().map(toComment) });
   } catch {
     return storageUnavailableResponse("Comments are temporarily unavailable.");
   }
@@ -90,7 +94,7 @@ export async function POST(
   };
 
   try {
-    const post = await db.collection(MONGO_COLLECTIONS.posts).findOne(postIdFilter(postId), {
+    const post = await db.collection(MONGO_COLLECTIONS.posts).findOne(publishedPostFilter(postId), {
       projection: { authorId: 1, title: 1 },
     });
     if (!post) {

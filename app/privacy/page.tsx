@@ -10,15 +10,17 @@ export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-2xl space-y-5 px-4 py-8 text-sm leading-relaxed">
       <h1 className="text-2xl font-semibold">Privacy Policy</h1>
-      <p className="text-xs text-[var(--muted)]">Last updated: December 21, 2026</p>
+      <p className="text-xs text-[var(--muted)]">Last updated: December 29, 2026</p>
 
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Information Arena handles</h2>
         <p className="text-[var(--muted)]">
           If you create an account, Arena stores the details needed to sign you in. Organizer
-          match notices, saved notice IDs, support requests and reports are handled by the
-          configured application database. Arena does not ask for your location in the current
-          interface.
+          posts, uploaded photos and videos, saved post IDs, support requests and reports are
+          stored in the application database. Approved posts and their media are public.
+          Pending uploads are available to their authors and administrators. Uploaded files
+          retain their original metadata. Remove any private details, including location data,
+          before sharing.
         </p>
       </section>
 

@@ -39,6 +39,8 @@ Mongo integration tests must use a separate database whose name includes `test` 
 
 Never run write tests against the production database.
 
-## Web beta gaps
+## Media and web beta checks
 
-The current implementation still needs a complete organizer publishing and admin approval flow, durable likes/comments/follows, functional explore and notifications, poster upload, and actual account deletion. Resolve and test these web workflows before moving to Android packaging or Play Store release.
+Organizer posts, including photos and videos, require administrator approval. Verify the moderation queue and confirm that logged-out users cannot view a pending file. Test a video seek on each target device. Uploads are limited to 4 MiB per file plus multipart form data. Ensure the hosting platform allows this request size and monitor database usage. MongoDB stores original files; the app does not transcode video.
+
+The account deletion workflow still records a request only. Resolve deletion of the account and associated content before moving to Android packaging or Play Store release.

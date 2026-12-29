@@ -18,7 +18,7 @@ export async function GET(
     : { id };
 
   try {
-    const doc = await db.collection(MONGO_COLLECTIONS.posts).findOne(filter);
+    const doc = await db.collection(MONGO_COLLECTIONS.posts).findOne(filter, { projection: { media: 0 } });
     if (!doc) {
       return NextResponse.json({ ok: false, error: "Post not found." }, { status: 404 });
     }

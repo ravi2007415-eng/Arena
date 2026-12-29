@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import net from "node:net";
 import test from "node:test";
@@ -169,7 +170,7 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
     app = await startApp(port, testUri, testDbName, sessionSecret);
     const email = `arena-test-${randomUUID()}@example.test`;
     const password = `Arena-test-${randomBytes(12).toString("hex")}`;
-    const phone = `+1415${randomBytes(4).toString("hex").slice(0, 7)}`;
+    const phone = `+1415${String(randomBytes(4).readUInt32BE() % 10000000).padStart(7, "0")}`;
     const registerResponse = await fetch(`${app.baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -243,6 +244,87 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
     const secondStored = await profiles.findOne({ id: secondCreatedUserId });
     assert.equal(secondStored?.role, "organizer");
     assert.equal(secondStored?.verified, false);
+
+    const conversationId = randomUUID();
+    await database.collection("conversations").insertOne({
+      id: conversationId, participantIds: [userId, secondCreatedUserId],
+    });
+    const messages = database.collection("messages");
+    await messages.insertMany(Array.from({ length: 201 }, (_, i) => ({
+      conversationId, id: randomUUID(), senderId: secondCreatedUserId, readBy: [],
+      text: `Message ${i}`, createdAt: new Date(1700000000000 + i).toISOString(),
+    })));
+    const history = await fetch(`${app.baseUrl}/api/messages/conversations/${conversationId}`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(history.status, 200);
+    const thread = (await history.json()).data;
+    assert.equal(thread.length, 200);
+    assert.equal(thread[0].text, "Message 1");
+    assert.equal(thread.at(-1).text, "Message 200");
+    assert.equal(await messages.countDocuments({ conversationId, readBy: userId }), 200);
+    assert.deepEqual((await messages.findOne({ conversationId, text: "Message 0" })).readBy, []);
+
+    const upload = async (bytes, mime, type) => {
+      const form = new FormData();
+      form.set("post", JSON.stringify({ titleEn: "District finals", sport: "cricket", type, approved: true }));
+      form.set("file", new Blob([bytes], { type: mime }), "finals");
+      return fetch(`${app.baseUrl}/api/posts`, {
+        method: "POST", headers: { Cookie: sessionCookie(secondAccount) }, body: form,
+      });
+    };
+    const image = await readFile("public/icons/arena-logo-96.png");
+    assert.equal((await upload(image, "video/mp4", "reel")).status, 400);
+    assert.equal((await upload(image, "image/png", "reel")).status, 400);
+    assert.equal((await upload(Buffer.alloc(4194305), "image/png", "photo")).status, 413);
+    const response = await upload(image, "image/png", "photo");
+    assert.equal(response.status, 201);
+    const { data: post } = await response.json();
+    assert.equal(post.approved, false);
+    assert.equal(post.media, undefined);
+    const media = `${app.baseUrl}${post.mediaUrl}`;
+    const feed = async () => (await (await fetch(`${app.baseUrl}/api/posts?type=feed`)).json()).data;
+    assert.equal((await feed()).length, 0);
+    assert.equal((await fetch(media)).status, 404);
+    const postAction = (path, body) => fetch(`${app.baseUrl}/api/${path}`, {
+      method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const savedPosts = async () => (await (await fetch(`${app.baseUrl}/api/saved?include=posts`, {
+      headers: { Cookie: cookie },
+    })).json()).data;
+    const commentsPath = `posts/${post.id}/comment`;
+    assert.equal((await fetch(`${app.baseUrl}/api/${commentsPath}`)).status, 404);
+    assert.equal((await postAction(commentsPath, { content: "Not public" })).status, 404);
+    assert.equal((await postAction(`posts/${post.id}/react`, { action: "like" })).status, 404);
+    assert.equal((await postAction("saved", { itemId: post.id })).status, 404);
+    assert.equal(await database.collection("comments").countDocuments({ postId: post.id }), 0);
+    assert.equal(await database.collection("likes").countDocuments({ postId: post.id }), 0);
+    assert.equal(await database.collection("saved_items").countDocuments({ itemId: post.id }), 0);
+    for (const auth of [sessionCookie(secondAccount), cookie]) {
+      assert.equal((await fetch(media, { headers: { Cookie: auth } })).status, 200);
+    }
+    const moderate = (action) => fetch(`${app.baseUrl}/api/admin/posts/${post.id}`, {
+      method: "PATCH", headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    assert.equal((await moderate("approve")).status, 200);
+    const published = await feed();
+    assert.equal(published[0].id, post.id);
+    assert.equal(published[0].media, undefined);
+    assert.equal((await postAction("saved", { itemId: post.id })).status, 200);
+    const saved = await savedPosts();
+    assert.equal(saved[0].id, post.id);
+    assert.equal(saved[0].media, undefined);
+    assert.equal((await (await fetch(`${app.baseUrl}/api/posts?type=reels`)).json()).data.length, 0);
+    const partial = await fetch(media, { headers: { Range: "bytes=2-9" } });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get("content-range"), `bytes 2-9/${image.length}`);
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()), image.subarray(2, 10));
+    assert.equal((await fetch(media, { headers: { Range: "bytes=999999-" } })).status, 416);
+    assert.equal((await moderate("reject")).status, 200);
+    assert.equal((await fetch(media)).status, 404);
+    assert.deepEqual(await savedPosts(), []);
 
     await stopApp(app.child);
     app = await startApp(port, testUri, testDbName, sessionSecret);

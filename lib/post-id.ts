@@ -5,3 +5,7 @@ export function postIdFilter(postId: string) {
     ? { $or: [{ id: postId }, { _id: new ObjectId(postId) }] }
     : { id: postId };
 }
+
+export function publishedPostFilter(postId: string) {
+  return { ...postIdFilter(postId), approved: true, isDraft: { $ne: true } };
+}

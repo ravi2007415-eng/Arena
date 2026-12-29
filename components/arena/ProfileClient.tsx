@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Bookmark, Check, Grid3x3, LogOut, Pencil, UserRound, X } from "lucide-react";
+import { Bookmark, Check, Clapperboard, Grid3x3, LogOut, Pencil, UserRound, X } from "lucide-react";
 import type { FeedPost } from "@/lib/arena-types";
 import { pickLocalized } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
-import { SportGlyph } from "./SportGraphics";
+import { PostThumbnail } from "./PostThumbnail";
 
 interface ProfileData {
   id: string;
@@ -37,49 +37,55 @@ export function ProfileClient() {
   const [submitting, setSubmitting] = useState(false);
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [profileError, setProfileError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [stats, setStats] = useState<ProfileStats | null>(null);
   const [ownPosts, setOwnPosts] = useState<FeedPost[]>([]);
-  const [allPosts, setAllPosts] = useState<FeedPost[]>([]);
-  const [savedIds, setSavedIds] = useState<string[]>([]);
-  const [tab, setTab] = useState<"posts" | "saved">("posts");
+  const [savedPosts, setSavedPosts] = useState<FeedPost[]>([]);
+  const [tab, setTab] = useState<"posts" | "reels" | "saved">("posts");
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [bioDraft, setBioDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const ta = locale === "ta";
+  const userId = currentUser?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    void fetch("/api/profile/me", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Profile unavailable");
+        const { profile, stats } = (await response.json()) as { profile?: ProfileData; stats?: ProfileStats };
+        if (controller.signal.aborted) return;
+        if (profile?.id !== userId) throw new Error("Unexpected profile");
+        setProfile(profile);
+        setStats(stats ?? null);
+        setProfileError(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProfileError(true);
+      });
+    return () => controller.abort();
+  }, [userId, attempt]);
 
   useEffect(() => {
     if (!currentUser) return;
     let active = true;
     void (async () => {
       try {
-        const [profileRes, ownRes, allRes, savedRes] = await Promise.all([
-          fetch("/api/profile/me", { cache: "no-store" }),
-          fetch(`/api/posts?authorId=${encodeURIComponent(currentUser.id)}`, { cache: "no-store" }),
-          fetch("/api/posts", { cache: "no-store" }),
-          fetch("/api/saved", { cache: "no-store" }),
+        const [ownRes, savedRes] = await Promise.all([
+          fetch(`/api/posts?type=feed&authorId=${encodeURIComponent(currentUser.id)}`, { cache: "no-store" }),
+          fetch("/api/saved?include=posts", { cache: "no-store" }),
         ]);
         if (!active) return;
-        if (profileRes.ok) {
-          const payload = (await profileRes.json()) as { profile?: ProfileData; stats?: ProfileStats };
-          if (payload.profile) {
-            setProfile(payload.profile);
-            setNameDraft(payload.profile.displayName ?? "");
-            setBioDraft(payload.profile.bio ?? "");
-          }
-          if (payload.stats) setStats(payload.stats);
-        }
         if (ownRes.ok) {
           const payload = (await ownRes.json()) as { data?: FeedPost[] };
           if (Array.isArray(payload.data)) setOwnPosts(payload.data);
         }
-        if (allRes.ok) {
-          const payload = (await allRes.json()) as { data?: FeedPost[] };
-          if (Array.isArray(payload.data)) setAllPosts(payload.data);
-        }
         if (savedRes.ok) {
-          const payload = (await savedRes.json()) as { items?: string[] };
-          if (Array.isArray(payload.items)) setSavedIds(payload.items);
+          const payload = (await savedRes.json()) as { data?: FeedPost[] };
+          if (Array.isArray(payload.data)) setSavedPosts(payload.data);
         }
       } catch {
         // Keep the empty states when the network or storage is unavailable.
@@ -91,9 +97,10 @@ export function ProfileClient() {
   }, [currentUser]);
 
   const gridPosts = useMemo(() => {
-    if (tab === "saved") return allPosts.filter((post) => savedIds.includes(post.id));
+    if (tab === "reels") return ownPosts.filter(post => post.mediaKind === "video");
+    if (tab === "saved") return savedPosts;
     return ownPosts;
-  }, [tab, allPosts, ownPosts, savedIds]);
+  }, [tab, ownPosts, savedPosts]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -114,7 +121,8 @@ export function ProfileClient() {
         return;
       }
       const returnPath = new URLSearchParams(window.location.search).get("next");
-      window.location.assign(returnPath?.startsWith("/") && !returnPath.startsWith("//") ? returnPath : window.location.pathname);
+      const destination = returnPath?.startsWith(`/${locale}/`) || returnPath === `/${locale}` ? returnPath : `/${locale}/profile`;
+      window.location.assign(destination);
     } catch {
       setError(ta ? "இணைப்பு தோல்வியடைந்தது. மீண்டும் முயற்சிக்கவும்." : "Connection failed. Please try again.");
     } finally {
@@ -158,11 +166,11 @@ export function ProfileClient() {
     const displayNameValue = profile?.displayName || pickLocalized(currentUser.name, locale);
     const role = (profile?.role || currentUser.role).replaceAll("_", " ");
     return (
-      <section className="px-4 py-6 sm:px-0" aria-labelledby="profile-title">
+      <section className="px-4 py-6 md:px-0" aria-labelledby="profile-title">
         <h1 id="profile-title" className="sr-only">{ta ? "சுயவிவரம்" : "Profile"}</h1>
 
         <header className="flex items-center gap-4">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#1F5C42] text-xl font-semibold text-[#F4F1EA]">
+          <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-indigo-500 to-fuchsia-700 text-xl font-bold text-white">
             {profile?.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
@@ -177,7 +185,7 @@ export function ProfileClient() {
           </div>
         </header>
 
-        <dl className="mt-5 grid grid-cols-3 border-y border-[var(--border)] py-3 text-center">
+        <dl className="profile-stats mt-5 grid grid-cols-3 border-y border-[var(--border)] py-3 text-center">
           <div>
             <dt className="text-xs text-[var(--muted)]">{ta ? "பதிவுகள்" : "Posts"}</dt>
             <dd className="text-base font-semibold">{stats?.posts ?? ownPosts.length}</dd>
@@ -193,7 +201,7 @@ export function ProfileClient() {
         </dl>
 
         {!editing && profile?.bio && (
-          <p className="mt-3 whitespace-pre-line text-sm leading-relaxed">{profile.bio}</p>
+          <p className="mt-3 whitespace-pre-line wrap-anywhere text-sm leading-relaxed">{profile.bio}</p>
         )}
 
         {editing ? (
@@ -204,6 +212,7 @@ export function ProfileClient() {
                 required
                 minLength={2}
                 maxLength={80}
+                disabled={saving}
                 value={nameDraft}
                 onChange={(event) => setNameDraft(event.target.value)}
                 className="mt-1.5 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
@@ -214,6 +223,7 @@ export function ProfileClient() {
               <textarea
                 rows={3}
                 maxLength={200}
+                disabled={saving}
                 value={bioDraft}
                 onChange={(event) => setBioDraft(event.target.value)}
                 placeholder={ta ? "உங்களைப் பற்றி சொல்லுங்கள்..." : "Tell people about yourself..."}
@@ -221,38 +231,56 @@ export function ProfileClient() {
               />
             </label>
             <div className="flex gap-2">
-              <button type="submit" disabled={saving} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-60">
+              <button type="submit" disabled={saving} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-60">
                 <Check className="h-4 w-4" />
                 {saving ? (ta ? "சேமிக்கிறது…" : "Saving…") : (ta ? "சேமி" : "Save")}
               </button>
-              <button type="button" onClick={() => setEditing(false)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-sm font-semibold">
+              <button type="button" disabled={saving} onClick={() => setEditing(false)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-sm font-semibold">
                 <X className="h-4 w-4" />
                 {ta ? "ரத்து" : "Cancel"}
               </button>
             </div>
           </form>
+        ) : profileError ? (
+          <div role="alert" className="mt-4 text-center text-sm">
+            {ta ? "சுயவிவரத்தை ஏற்ற முடியவில்லை." : "Could not load profile."}
+            <button type="button" className="min-h-11 px-3 font-semibold text-link" onClick={() => {
+              setProfileError(false);
+              setAttempt((value) => value + 1);
+            }}>
+              {ta ? "மீண்டும் முயற்சி" : "Try again"}
+            </button>
+          </div>
         ) : (
-          <button type="button" onClick={() => setEditing(true)} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-sm font-semibold">
+          <button type="button" disabled={profile?.id !== userId} onClick={() => {
+            if (!profile || profile.id !== userId) return;
+            setNameDraft(profile.displayName);
+            setBioDraft(profile.bio ?? "");
+            setEditing(true);
+          }} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-sm font-semibold disabled:opacity-50">
             <Pencil className="h-4 w-4" />
             {ta ? "சுயவிவரத்தைத் திருத்து" : "Edit profile"}
           </button>
         )}
 
-        <div className="mt-5 grid grid-cols-2 border-b border-[var(--border)]">
+        <div className="mt-5 grid grid-cols-3 border-b border-line">
           <button
             type="button"
             aria-pressed={tab === "posts"}
             onClick={() => setTab("posts")}
-            className={`inline-flex min-h-11 items-center justify-center gap-1.5 border-b-2 text-sm font-semibold ${tab === "posts" ? "border-[#1F5C42] text-[var(--foreground)]" : "border-transparent text-[var(--muted)]"}`}
+            className="feed-tab inline-flex items-center justify-center gap-1.5 text-sm"
           >
             <Grid3x3 className="h-4 w-4" />
             {ta ? "பதிவுகள்" : "Posts"}
+          </button>
+          <button aria-pressed={tab === "reels"} onClick={() => setTab("reels")} className="feed-tab inline-flex items-center justify-center gap-1.5 text-sm">
+            <Clapperboard size={16} />{ta ? "ரீல்ஸ்" : "Reels"}
           </button>
           <button
             type="button"
             aria-pressed={tab === "saved"}
             onClick={() => setTab("saved")}
-            className={`inline-flex min-h-11 items-center justify-center gap-1.5 border-b-2 text-sm font-semibold ${tab === "saved" ? "border-[#1F5C42] text-[var(--foreground)]" : "border-transparent text-[var(--muted)]"}`}
+            className="feed-tab inline-flex items-center justify-center gap-1.5 text-sm"
           >
             <Bookmark className="h-4 w-4" />
             {ta ? "சேமித்தவை" : "Saved"}
@@ -265,20 +293,12 @@ export function ProfileClient() {
               <Link
                 key={post.id}
                 href={`/${locale}/post/${post.id}`}
-                className="relative block aspect-square overflow-hidden bg-[var(--surface-elevated)]"
+                className="relative block aspect-[3/4] overflow-hidden bg-soft"
               >
-                {post.mediaUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={post.mediaUrl} alt={pickLocalized(post.title, locale)} className="h-full w-full object-cover" loading="lazy" />
-                ) : (
-                  <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#1F5C42] p-2 text-center text-[#F4F1EA]">
-                    <SportGlyph sport={post.sport} className="h-5 w-5" />
-                    <span className="line-clamp-3 text-[11px] font-semibold leading-tight">{pickLocalized(post.title, locale)}</span>
-                  </span>
-                )}
+                <PostThumbnail post={post} />
                 {!post.approved && (
                   <span className="absolute left-1 top-1 rounded bg-[#C8102E] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                    {ta ? "காத்திருப்பு" : "Pending"}
+                    {post.status === "rejected" ? (ta ? "நிராகரிப்பு" : "Rejected") : (ta ? "காத்திருப்பு" : "Pending")}
                   </span>
                 )}
               </Link>
@@ -286,7 +306,7 @@ export function ProfileClient() {
           </div>
         ) : (
           <p className="py-10 text-center text-sm text-[var(--muted)]">
-            {tab === "posts"
+            {tab === "reels" ? (ta ? "இன்னும் ரீல்ஸ் இல்லை." : "No reels yet.") : tab === "posts"
               ? (ta ? "இன்னும் பதிவுகள் இல்லை." : "No posts yet.")
               : (ta ? "சேமித்தவை இல்லை." : "Nothing saved yet.")}
           </p>
@@ -309,7 +329,7 @@ export function ProfileClient() {
 
       <div className="mt-6 grid grid-cols-2 border-b border-[var(--border)]">
         {(["signin", "signup"] as const).map((item) => (
-          <button key={item} type="button" onClick={() => { setMode(item); setError(""); }} className={`min-h-11 border-b-2 text-sm font-semibold ${mode === item ? "border-[#1F5C42] text-[var(--foreground)]" : "border-transparent text-[var(--muted)]"}`}>
+          <button key={item} type="button" onClick={() => { setMode(item); setError(""); }} className="feed-tab text-sm" aria-pressed={mode === item}>
             {item === "signin" ? (ta ? "உள்நுழை" : "Sign in") : (ta ? "கணக்கை உருவாக்கு" : "Create account")}
           </button>
         ))}
@@ -336,8 +356,8 @@ export function ProfileClient() {
           {ta ? "கடவுச்சொல்" : "Password"}
           <input required type="password" minLength={mode === "signup" ? 8 : undefined} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm" />
         </label>
-        {error && <p role="alert" className="text-sm text-[#C8102E]">{error}</p>}
-        <button disabled={submitting} type="submit" className="min-h-11 w-full rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-60">
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        <button disabled={submitting} type="submit" className="min-h-11 w-full rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-60">
           {submitting ? (ta ? "செயலாக்கப்படுகிறது…" : "Working…") : mode === "signin" ? (ta ? "உள்நுழை" : "Sign in") : (ta ? "கணக்கை உருவாக்கு" : "Create account")}
         </button>
       </form>

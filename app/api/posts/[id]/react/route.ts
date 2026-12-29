@@ -3,7 +3,7 @@ import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-sessi
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { createNotification } from "@/lib/notifications";
-import { postIdFilter } from "@/lib/post-id";
+import { publishedPostFilter } from "@/lib/post-id";
 
 export async function POST(
   request: Request,
@@ -25,13 +25,16 @@ export async function POST(
   }
 
   const body = (await request.json().catch(() => null)) as { action?: "like" | "unlike" } | null;
+  if (body?.action !== undefined && body.action !== "like" && body.action !== "unlike") {
+    return NextResponse.json({ ok: false, error: "Invalid reaction." }, { status: 400 });
+  }
 
   const db = await getMongoDb();
   if (!db) return storageUnavailableResponse("The like was not saved.");
 
   try {
     const posts = db.collection(MONGO_COLLECTIONS.posts);
-    const post = await posts.findOne(postIdFilter(postId), {
+    const post = await posts.findOne(publishedPostFilter(postId), {
       projection: { supportCount: 1, authorId: 1, title: 1 },
     });
     if (!post) {

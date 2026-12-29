@@ -3,16 +3,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #F4F1EA;
-  --foreground: #17191B;
-  --muted: rgba(23, 25, 27, 0.72);
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #101114;
+  --muted: #666972;
   --surface: #FFFFFF;
-  --surface-elevated: #EAE5DA;
-  --surface-green: #1F5C42;
-  --accent-green: #1F5C42;
-  --accent-crimson: #C8102E;
-  --accent-crimson-text: #A80D26;
-  --border: rgba(23, 25, 27, 0.14);
+  --surface-elevated: #f3f4f6;
+  --action: #3652e8;
+  --link: #2e48d6;
+  --accent-green: var(--link);
+  --accent-crimson: #fa305c;
+  --accent-crimson-text: #c20f3e;
+  --border: #e5e5e8;
 
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
@@ -22,21 +24,26 @@
 }
 
 .dark {
-  --background: #17191B;
-  --foreground: #F4F1EA;
-  --muted: rgba(244, 241, 234, 0.74);
-  --surface: #1E2124;
-  --surface-elevated: #252A2E;
-  --surface-green: #1F5C42;
-  --accent-green: #2FB373;
-  --accent-crimson: #C8102E;
-  --accent-crimson-text: #FF7588;
-  --border: rgba(244, 241, 234, 0.14);
+  color-scheme: dark;
+  --background: #09090b;
+  --foreground: #fafafa;
+  --muted: #aaaab4;
+  --surface: #141416;
+  --surface-elevated: #222226;
+  --link: #91a8ff;
+  --accent-crimson-text: #ff809b;
+  --border: #2b2b30;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-action: var(--action);
+  --color-link: var(--link);
+  --color-muted: var(--muted);
+  --color-line: var(--border);
+  --color-soft: var(--surface-elevated);
+  --color-danger: var(--accent-crimson-text);
   --font-sans: var(--font-body), var(--font-tamil), "Noto Sans Tamil",
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display: var(--font-heading), var(--font-tamil), "Noto Sans Tamil",
@@ -45,6 +52,63 @@
 
 html {
   scroll-behavior: smooth;
+}
+
+button:enabled, select, summary { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+button, a { touch-action: manipulation; }
+button:active:not(:disabled) { opacity: .78; }
+input, textarea, select { min-width: 0; }
+body:has([aria-modal="true"], dialog[open]) { overflow: hidden; }
+.story-ring {
+  background: conic-gradient(from 205deg, #ffca48, #ff632f, #fa285e, #d2129a, #8147ec, #f22f78, #ffca48);
+  padding: 2.5px;
+}
+.story-ring > * { border: 2.5px solid var(--background); }
+.story-ring[aria-pressed="true"] { background: var(--link); }
+.brand-name { font: italic 700 32px/1 var(--font-heading), sans-serif; letter-spacing: -.07em; }
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  min-height: 50px;
+  border-radius: 12px;
+  font-size: 16px;
+  transition: background-color 150ms;
+}
+.nav-item:hover { background: var(--surface-elevated); }
+.nav-item[aria-current] { font-weight: 700; }
+.nav-item svg { flex-shrink: 0; stroke-width: 1.85; }
+.nav-item[aria-current] svg { stroke-width: 2.7; }
+.nav-item:hover svg { scale: 1.05; }
+.feed-tab {
+  min-height: 48px;
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 2px solid transparent;
+}
+.feed-tab[aria-pressed="true"] { color: var(--foreground); border-color: currentColor; }
+html[lang="ta"] .feed-tab { font-size: 12px; }
+html[lang="ta"] .nav-item { font-size: 14px; }
+@media (max-width: 460px) {
+  html[lang="ta"] .profile-stats { grid-template-columns: 1fr; }
+  html[lang="ta"] .profile-stats > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 0;
+  }
+}
+@media (max-width: 400px) {
+  html[lang="ta"] .feed-tab { font-size: 10px; }
+}
+@media (max-width: 360px) {
+  .brand-name { font-size: 26px; }
+  .feed-tab { font-size: 13px; }
+}
+@media (max-width: 1023px) {
+  html { scroll-padding-block: 60px calc(64px + env(safe-area-inset-bottom)); }
 }
 
 body {
@@ -130,5 +194,7 @@ h1, h2, h3, h4 {
   }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

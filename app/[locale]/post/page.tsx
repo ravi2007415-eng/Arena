@@ -8,10 +8,13 @@ export const instant = false;
 
 export default async function LocaleCreatePostPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ type?: string }>;
 }) {
   const { locale } = await params;
+  const mediaPost = (await searchParams).type === "reel";
   let session: SessionPayload | null;
   try {
     session = await getSessionUser();
@@ -25,13 +28,13 @@ export default async function LocaleCreatePostPage({
       </section>
     );
   }
-  if (!session) redirect(`/${locale}/login?next=/${locale}/post`);
+  if (!session) redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/post${mediaPost ? "?type=reel" : ""}`)}`);
 
   const canPublish = canAccessOrganizer(session.role) || canAccessAdmin(session.role);
   const isTamil = locale === "ta";
 
   if (canPublish) {
-    return <CreatePostClient />;
+    return <CreatePostClient initialMedia={mediaPost} />;
   }
 
   return (

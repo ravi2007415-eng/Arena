@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { CirclePlus, UserRound, X } from "lucide-react";
-import type { Story } from "@/lib/arena-types";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ChevronRight, Plus, UserRound, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import type { SportId, Story } from "@/lib/arena-types";
 import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 
@@ -16,7 +17,11 @@ interface StoryGroup {
   stories: Story[];
 }
 
-export function StoryBar() {
+const channels: SportId[] = ["cricket", "football", "volleyball", "basketball", "tennis", "running", "badminton", "athletics"];
+
+export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selectSport: (sport: SportId) => void }) {
+  const router = useRouter();
+  const strip = useRef<HTMLDivElement>(null);
   const { locale, t, currentUser, showToast } = useArena();
   const ta = locale === "ta";
   const [stories, setStories] = useState<Story[]>([]);
@@ -170,17 +175,19 @@ export function StoryBar() {
 
   return (
     <>
-      <div className="no-scrollbar flex gap-3 overflow-x-auto border-b border-[var(--border)] px-3 py-3">
+      <div className="relative border-b border-line">
+      <div ref={strip} className="no-scrollbar flex gap-3 overflow-x-auto px-3 py-5 sm:px-0">
         <button
           type="button"
-          onClick={() => currentUser ? setCreateOpen(true) : showToast({ title: t("common.signInRequired"), variant: "info" })}
-          className="flex w-16 shrink-0 flex-col items-center gap-1.5"
+          onClick={() => currentUser ? setCreateOpen(true) : router.push(`/${locale}/login?next=/${locale}`)}
+          className="flex w-[74px] shrink-0 flex-col items-center gap-1.5"
         >
-          <span className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[var(--border)] bg-[var(--surface)]">
-            {currentUser ? <CirclePlus className="h-6 w-6" /> : <UserRound className="h-6 w-6" />}
+          <span className="relative grid size-[70px] place-items-center rounded-full bg-soft font-bold">
+            {currentUser ? currentUser.avatarInitials : <UserRound size={31} strokeWidth={1.6} />}
+            <Plus className="absolute right-0 bottom-0 size-6 rounded-full border-2 border-background bg-action p-0.5 text-white" />
           </span>
           <span className="w-full truncate text-center text-[11px]">
-            {currentUser ? (ta ? "உங்கள் ஸ்டோரி" : "Your story") : (ta ? "உள்நுழை" : "Sign in")}
+            {ta ? "ஸ்டோரி" : "Your story"}
           </span>
         </button>
 
@@ -197,17 +204,36 @@ export function StoryBar() {
                   key={group.authorId}
                   type="button"
                   onClick={() => openGroup(index)}
-                  className="flex w-16 shrink-0 flex-col items-center gap-1.5"
+                  className="flex w-[74px] shrink-0 flex-col items-center gap-1.5"
                 >
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#C8102E] p-[2px]">
-                    <span className="flex h-full w-full items-center justify-center rounded-full bg-[#1F5C42] text-xs font-bold text-[#F4F1EA]">
-                      {group.authorInitials || "AR"}
+                  <span className="story-ring size-[70px] rounded-full">
+                    <span className="flex size-full items-center justify-center overflow-hidden rounded-full bg-action text-sm font-bold text-white">
+                      {group.stories[0]?.mediaUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={group.stories[0].mediaUrl} alt="" className="size-full object-cover" />
+                      ) : group.authorInitials || "AR"}
                     </span>
                   </span>
                   <span className="w-full truncate text-center text-[11px]">{group.authorName}</span>
                 </button>
               );
             })}
+        {!loading && channels.map(id => (
+          <button key={id} type="button" className="flex w-[74px] shrink-0 flex-col items-center gap-1.5"
+            aria-label={`${t("social.sportFilter")}: ${t(`sports.${id}`)}`} aria-pressed={sport === id} onClick={() => selectSport(id)}>
+            <span className={`story-ring size-[70px] rounded-full ${sport === id ? "ring-2 ring-link ring-offset-2 ring-offset-background" : ""}`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img alt="" src={`/sports/${id}.webp`} className="size-full rounded-full object-cover" />
+            </span>
+            <span className="w-full truncate text-center text-[11px]">{t(`sports.${id}`)}</span>
+          </button>
+        ))}
+      </div>
+      <button type="button" aria-label={ta ? "மேலும் காண்க" : "More stories and sports"} className="absolute top-10 right-0 hidden size-8 place-items-center rounded-full bg-background shadow-md sm:grid"
+        onClick={() => {
+          const row = strip.current;
+          if (row) row.scrollTo({ left: row.scrollLeft + row.clientWidth >= row.scrollWidth - 2 ? 0 : row.scrollLeft + row.clientWidth * .8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+        }}><ChevronRight size={18} /></button>
       </div>
 
       {createOpen && (
@@ -243,7 +269,7 @@ export function StoryBar() {
             <button
               type="submit"
               disabled={submitting || (!storyText.trim() && !storyMedia.trim())}
-              className="mt-3 min-h-11 w-full rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-50"
+              className="mt-3 min-h-11 w-full rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-50"
             >
               {submitting ? (ta ? "பகிர்கிறது…" : "Sharing…") : (ta ? "ஸ்டோரி பகிர்" : "Share story")}
             </button>
@@ -265,7 +291,7 @@ export function StoryBar() {
               ))}
             </div>
             <div className="mt-3 flex items-center gap-2">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-[10px] font-bold text-[#F4F1EA]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-action text-[10px] font-bold text-white">
                 {activeGroup.authorInitials || "AR"}
               </span>
               <span className="truncate text-sm font-semibold">{activeGroup.authorName}</span>
@@ -284,7 +310,7 @@ export function StoryBar() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={activeStory.mediaUrl} alt="" className="h-full w-full object-contain" />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1F5C42] to-[#0B0C0C] p-6 text-center text-xl font-semibold leading-snug">
+                <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-action to-[#0B0C0C] p-6 text-center text-xl font-semibold leading-snug">
                   {activeStory.text}
                 </div>
               )}

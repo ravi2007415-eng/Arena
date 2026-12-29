@@ -65,10 +65,6 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F4F1EA" },
-    { media: "(prefers-color-scheme: dark)", color: "#17191B" },
-  ],
 };
 
 const PRE_PAINT_SCRIPT = `
@@ -87,7 +83,7 @@ const PRE_PAINT_SCRIPT = `
     var dark = stored ? stored === "dark" : prefersDark;
     document.documentElement.classList.toggle("dark", dark);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#17191B" : "#F4F1EA");
+    if (meta) meta.setAttribute("content", dark ? "#09090b" : "#ffffff");
   } catch (e) {}
 })();
 `;
@@ -105,7 +101,7 @@ export default function RootLayout({
       className={`${spaceGrotesk.variable} ${dmSans.variable} ${notoSansTamil.variable} h-full overflow-x-clip antialiased`}
     >
       <head>
-        <meta name="theme-color" content="#17191B" />
+        <meta name="theme-color" content="#ffffff" />
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_SCRIPT }} />
       </head>
       <body className="min-h-full overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">

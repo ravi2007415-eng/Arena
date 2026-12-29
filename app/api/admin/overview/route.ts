@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 
     const [pendingDocs, reportDocs, userDocs] = await Promise.all([
       posts
-        .find({ approved: false, status: { $ne: "rejected" } }, { sort: { createdAt: -1 }, limit: 50 })
+        .find({ approved: false, status: { $ne: "rejected" } }, { projection: { media: 0 }, sort: { createdAt: -1 }, limit: 50 })
         .toArray(),
       reports.find({}, { sort: { createdAt: -1 }, limit: 50 }).toArray(),
       profiles.find({}, { sort: { createdAt: -1 }, limit: 50 }).toArray(),

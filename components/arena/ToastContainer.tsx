@@ -1,10 +1,17 @@
 "use client";
 
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { useEffect } from "react";
 import { useArena } from "../ArenaProvider";
 
 export function ToastContainer() {
-  const { toasts, dismissToast } = useArena();
+  const { toasts, dismissToast, t } = useArena();
+  const oldest = toasts[0]?.id;
+  useEffect(() => {
+    if (!oldest) return;
+    const timer = setTimeout(() => dismissToast(oldest), 5000);
+    return () => clearTimeout(timer);
+  }, [oldest, dismissToast]);
 
   if (toasts.length === 0) return null;
 
@@ -12,7 +19,7 @@ export function ToastContainer() {
     <div
       aria-live="polite"
       aria-atomic="true"
-      className="fixed bottom-24 right-3 z-50 flex w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2 sm:bottom-5 sm:right-5"
+      className="fixed top-16 right-3 z-[90] flex w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2 lg:top-5 lg:right-5"
     >
       {toasts.map((toast) => {
         const Icon =
@@ -32,13 +39,13 @@ export function ToastContainer() {
               <Icon
                 className={`h-4 w-4 shrink-0 ${
                   toast.variant === "error"
-                    ? "text-[#C8102E]"
+                    ? "text-danger"
                     : toast.variant === "info"
                     ? "text-sky-400"
                     : "text-[#2FB373]"
                 }`}
               />
-              <span className="truncate">{toast.title}</span>
+              <span className="wrap-anywhere">{toast.title}</span>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
@@ -57,7 +64,7 @@ export function ToastContainer() {
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
-                aria-label="Dismiss notification"
+                aria-label={t("common.close")}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 <X className="h-3.5 w-3.5" />

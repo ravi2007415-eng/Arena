@@ -6,6 +6,7 @@ const CSP_HEADER = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
+  "media-src 'self' blob:",
   "connect-src 'self' https:",
   "frame-ancestors 'none'",
   "base-uri 'self'",

@@ -126,7 +126,7 @@ export function NotificationsClient() {
           <p className="mt-4 max-w-xs text-sm text-[var(--muted)]">
             {ta ? "அறிவிப்புகளைப் பார்க்க உள்நுழையவும்." : "Sign in to see your notifications."}
           </p>
-          <Link href={`/${locale}/profile`} className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA]">
+          <Link href={`/${locale}/profile`} className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-action px-4 text-sm font-semibold text-white">
             {ta ? "உள்நுழை" : "Sign in"}
           </Link>
         </div>
@@ -150,11 +150,11 @@ export function NotificationsClient() {
                   }}
                   className={`flex items-center gap-3 py-3 ${item.read ? "" : "bg-[var(--surface)]"}`}
                 >
-                  <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-xs font-bold text-[#F4F1EA]">
+                  <span className="relative grid size-11 shrink-0 place-items-center rounded-full bg-linear-to-br from-indigo-500 to-fuchsia-700 text-xs font-bold text-white">
                     {item.actorInitials || "AR"}
                     <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--background)]">
                       <Icon
-                        className={`h-4 w-4 ${item.type === "like" ? "fill-[#C8102E] text-[#C8102E]" : "text-[#1F5C42]"}`}
+                        className={`size-4 ${item.type === "like" ? "fill-rose-500 text-rose-500" : "text-link"}`}
                       />
                     </span>
                   </span>
@@ -169,7 +169,7 @@ export function NotificationsClient() {
                       {formatRelativeMinutes(item.createdAt, locale)}
                     </time>
                   </span>
-                  {!item.read && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#1F5C42]" aria-label={ta ? "படிக்காதது" : "Unread"} />}
+                  {!item.read && <span className="size-2.5 shrink-0 rounded-full bg-link" aria-label={ta ? "படிக்காதது" : "Unread"} />}
                 </Link>
               </li>
             );

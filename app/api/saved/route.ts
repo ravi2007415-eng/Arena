@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { ObjectId } from "mongodb";
+import { publishedPostFilter } from "@/lib/post-id";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -27,11 +29,24 @@ export async function GET(request: Request) {
   try {
     const docs = await db
       .collection(MONGO_COLLECTIONS.savedItems)
-      .find({ userId: session.userId })
+      .find({ userId: session.userId }, { sort: { updatedAt: -1, _id: -1 } })
       .toArray();
+    const items = docs.map((doc) => String(doc.itemId));
+    if (new URL(request.url).searchParams.get("include") === "posts") {
+      const ids = items.slice(0, 100);
+      const posts = await db.collection(MONGO_COLLECTIONS.posts).find({
+        $or: [{ id: { $in: ids } }, { _id: { $in: ids.filter(id => ObjectId.isValid(id)).map(id => new ObjectId(id)) } }],
+        approved: true,
+        isDraft: { $ne: true },
+        type: { $in: ["match", "photo", "reel"] },
+      }, { projection: { media: 0 } }).toArray();
+      const byId = new Map(posts.map(post => [String(post.id ?? post._id), post]));
+      const data = ids.flatMap(id => byId.has(id) ? [{ ...byId.get(id), id }] : []);
+      return NextResponse.json({ ok: true, items, data, source: "mongodb" });
+    }
     return NextResponse.json({
       ok: true,
-      items: docs.map((doc) => String(doc.itemId)),
+      items,
       source: "mongodb",
     });
   } catch {
@@ -53,7 +68,7 @@ export async function POST(request: Request) {
     itemId?: string;
     action?: "save" | "unsave";
   } | null;
-  if (!body?.itemId || !["save", "unsave", undefined].includes(body.action)) {
+  if (typeof body?.itemId !== "string" || !body.itemId.trim() || body.itemId.length > 128 || !["save", "unsave", undefined].includes(body.action)) {
     return NextResponse.json({ ok: false, error: "A valid itemId and action are required." }, { status: 400 });
   }
 
@@ -65,6 +80,10 @@ export async function POST(request: Request) {
     if (body.action === "unsave") {
       await collection.deleteOne({ userId: session.userId, itemId: body.itemId });
     } else {
+      const post = await db.collection(MONGO_COLLECTIONS.posts).findOne(publishedPostFilter(body.itemId), {
+        projection: { _id: 1 },
+      });
+      if (!post) return NextResponse.json({ ok: false, error: "Post not found." }, { status: 404 });
       await collection.updateOne(
         { userId: session.userId, itemId: body.itemId },
         {

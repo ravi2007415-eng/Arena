@@ -68,15 +68,20 @@ export async function GET(
 
     const messages = await db
       .collection(MONGO_COLLECTIONS.messages)
-      .find({ conversationId: id }, { sort: { createdAt: 1 }, limit: 200 })
+      .find({ conversationId: id }, { sort: { createdAt: -1, _id: -1 }, limit: 200 })
       .toArray();
 
     await db.collection(MONGO_COLLECTIONS.messages).updateMany(
-      { conversationId: id, senderId: { $ne: session.userId }, readBy: { $ne: session.userId } },
+      {
+        conversationId: id,
+        _id: { $in: messages.map((message) => message._id) },
+        senderId: { $ne: session.userId },
+        readBy: { $ne: session.userId },
+      },
       { $addToSet: { readBy: session.userId } }
     );
 
-    return NextResponse.json({ ok: true, data: messages.map(toMessage) });
+    return NextResponse.json({ ok: true, data: messages.reverse().map(toMessage) });
   } catch {
     return storageUnavailableResponse("Messages are temporarily unavailable.");
   }

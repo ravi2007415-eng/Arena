@@ -1,9 +1,11 @@
 {
   "home": "Home",
   "explore": "Explore",
-  "createPost": "Create Post",
+  "createPost": "Create",
+  "reels": "Reels",
+  "messages": "Messages",
   "notifications": "Notifications",
   "profile": "Profile",
-  "menu": "Menu",
+  "menu": "More",
   "settings": "Settings"
 }

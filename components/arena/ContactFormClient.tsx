@@ -57,7 +57,7 @@ export function ContactFormClient() {
       {referenceId ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-2xl border border-[#1F5C42] bg-[#1F5C42]/15 p-4 text-sm"
+          className="flex items-start gap-2.5 rounded-2xl border border-link bg-link/10 p-4 text-sm"
         >
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2FB373]" />
           <div>
@@ -140,7 +140,7 @@ export function ContactFormClient() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1F5C42] px-5 text-sm font-bold text-[#F4F1EA] disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-action px-5 text-sm font-bold text-white disabled:opacity-60"
           >
             <Send className="h-4 w-4" />
             {submitting ? "Sending..." : "Send to Arena Desk"}

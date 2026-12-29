@@ -18,6 +18,7 @@ test("English and Tamil translation files have matching keys and placeholders", 
       const tamilVars = [...String(tamil[key]).matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
       assert.deepEqual(tamilVars, englishVars, `Placeholder parity failed for ${namespace}.${key}`);
       assert.ok(String(tamil[key]).trim(), `Empty Tamil translation: ${namespace}.${key}`);
+      assert.doesNotMatch(tamil[key], /\?{3,}/, `Broken Tamil translation: ${namespace}.${key}`);
     }
   }
 });
@@ -59,7 +60,7 @@ test("Live routes and read-only API surface render without writing data", async 
     return;
   }
 
-  for (const route of ["/en", "/ta", "/en/explore", "/ta/explore", "/en/notifications", "/en/profile", "/en/login"]) {
+  for (const route of ["/en", "/ta", "/en/reels", "/ta/reels", "/en/explore", "/ta/explore", "/en/notifications", "/en/profile", "/en/login"]) {
     const response = await fetch(`${BASE_URL}${route}`);
     assert.equal(response.status, 200, `Expected ${route} to render`);
   }

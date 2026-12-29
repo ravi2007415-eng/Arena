@@ -89,7 +89,7 @@ function updateDocumentTheme(next: "dark" | "light") {
   document.documentElement.classList.toggle("dark", next === "dark");
   document.querySelector('meta[name="theme-color"]')?.setAttribute(
     "content",
-    next === "dark" ? "#17191B" : "#F4F1EA"
+    next === "dark" ? "#09090b" : "#ffffff"
   );
   themeSubscribers.forEach((listener) => listener());
 }

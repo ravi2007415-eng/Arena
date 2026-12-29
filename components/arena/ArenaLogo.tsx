@@ -8,7 +8,7 @@ export function ArenaLogo({ className = "h-9 w-9" }: { className?: string }) {
       aria-hidden="true"
       width={96}
       height={96}
-      sizes="40px"
+      unoptimized
       className={`${className} rounded-[7px] object-cover`}
     />
   );

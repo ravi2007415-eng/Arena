@@ -29,7 +29,7 @@ export type UserRole =
 
 export type MatchLevel = "local" | "district" | "state";
 export type PostAuthorRole = "Organizer" | "Player";
-export type PostType = "match";
+export type PostType = "match" | "photo" | "reel";
 
 export interface PostReply {
   id: string;
@@ -60,6 +60,7 @@ export interface FeedPost {
   title: LocalizedText;
   content: LocalizedText;
   mediaUrl?: string;
+  mediaKind?: "image" | "video";
   date?: string;
   time?: string;
   entryFee?: LocalizedText;
@@ -67,6 +68,7 @@ export interface FeedPost {
   comments: PostComment[];
   createdAt: string;
   approved: boolean;
+  status?: "pending" | "approved" | "rejected";
   isDraft?: boolean;
 }
 

@@ -11,8 +11,9 @@ export default function AboutPage() {
     <main className="mx-auto max-w-xl space-y-5 px-4 py-8">
       <h1 className="text-2xl font-semibold">About Arena</h1>
       <p className="text-sm leading-relaxed text-[var(--muted)]">
-        Arena is a bilingual place to find and share sports match notices across Tamil Nadu.
-        Organizers can submit a notice for review, and approved notices appear in the feed.
+        Find matches across Tamil Nadu, follow organizers and watch highlights in English
+        and Tamil. Organizers can submit match notices, photos and videos for review.
+        Approved posts appear in the feed and approved videos also appear in Reels.
       </p>
       <div className="flex flex-wrap gap-4 border-t border-[var(--border)] pt-4 text-sm">
         <Link href="/en" className="font-semibold text-[var(--accent-green)]">Open the feed</Link>

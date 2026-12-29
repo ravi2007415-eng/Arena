@@ -1,6 +1,6 @@
 # Arena
 
-Arena is a bilingual, mobile-first web app for sports match notices across Tamil Nadu. The current focus is validating the web workflow before Android or Play Store packaging.
+Arena is a bilingual, mobile-first sports community for match notices, photos and video highlights across Tamil Nadu.
 
 ## Stack
 
@@ -55,17 +55,36 @@ Review the dry-run counts and confirm the target database before applying it. Th
 ## Current web workflow
 
 - Signup, login, logout, sessions, profile editing, saved notices, reports, and contact submissions use MongoDB.
-- The public feed reads approved match notices only. Organizer submissions are stored as pending until approved from the admin dashboard (`/en/admin`).
+- The public feed includes approved notices, photos and videos. Organizer submissions remain pending until approved from the admin dashboard (`/en/admin`). Admin submissions publish immediately.
+- Create accepts one JPEG, PNG, WebP, MP4 or WebM file up to 4 MiB per post. Approved videos also appear in Reels. Playback depends on browser codec support. Arena stores original bytes in the MongoDB post document, so storage costs include media. The app does not transcode files or remove embedded metadata.
+- The existing `GET /api/posts` endpoint returns match notices. Use `?type=feed` for all post types or `?type=reels` for videos. The latest 100 records are returned. Files are served separately from `/api/posts/{id}/media` with visibility checks and byte-range support.
+- The sun/moon control saves the device's theme in browser storage. The More menu offers English and Tamil.
 - Likes, comments, follows, notifications, stories, and direct messages are persisted in MongoDB.
+- Likes, comments, and new saves require a published post. `GET /api/saved?include=posts` returns the signed-in user's saved IDs and the published posts among their latest 100 saves. A post can still appear in Saved after it leaves the home feed.
+- Chats and comment threads show up to 200 of the latest messages or comments, in chronological order. Older entries remain in MongoDB.
 - Settings control message privacy (`everyone`, `followers`, `nobody`) and notification preferences; message privacy is enforced when starting and sending messages.
 - Account deletion currently records a request; it does not yet delete the account and associated data.
-- Media upload, reels, OTP/Google sign-in, and password reset require external provider credentials and are not enabled yet.
+- Stories accept text and image URLs. OTP/Google sign-in and password reset are not enabled.
 
 ## Main routes
 
-- `/en`, `/ta` — match notice feed
+- `/en`, `/ta` — sports feed and match filters
+- `/en/reels`, `/ta/reels` — vertical video feed
 - `/en/explore`, `/ta/explore` — explore page
 - `/en/notifications`, `/ta/notifications` — notifications page
 - `/en/profile`, `/ta/profile` — profile and sign-in state
 - `/en/post`, `/ta/post` — organizer publishing route
 - `/privacy`, `/delete-account` — privacy and account deletion information
+
+### Sports photography
+
+The local WebP files under `public/sports` are resized [Unsplash](https://unsplash.com/license) photos for the sports filters, welcome slides and match backgrounds:
+[athletics](https://images.unsplash.com/photo-1461896836934-ffe607ba8211),
+[badminton](https://images.unsplash.com/photo-1626224583764-f87db24ac4ea),
+[basketball](https://images.unsplash.com/photo-1546519638-68e109498ffc),
+[cricket](https://images.unsplash.com/photo-1531415074968-036ba1b575da),
+[football](https://images.unsplash.com/photo-1579952363873-27f3bade9f55),
+[running](https://images.unsplash.com/photo-1552674605-db6ffd4facb5),
+[stadium](https://images.unsplash.com/photo-1540747913346-19e32dc3e97e),
+[tennis](https://images.unsplash.com/photo-1554068865-24cecd4e34b8),
+[volleyball](https://images.unsplash.com/photo-1547347298-4074fc3086f0).

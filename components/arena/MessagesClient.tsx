@@ -215,7 +215,7 @@ export function MessagesClient() {
             <button type="button" onClick={() => setActiveId(null)} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1F5C42] text-[10px] font-bold text-[#F4F1EA]">
+            <span className="grid size-9 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
               {otherParticipant?.initials ?? "AR"}
             </span>
             <div className="min-w-0">
@@ -234,10 +234,10 @@ export function MessagesClient() {
                 const mine = message.senderId === currentUser?.id;
                 return (
                   <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${mine ? "bg-[#1F5C42] text-[#F4F1EA]" : "bg-[var(--surface)]"}`}>
+                    <div className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm wrap-anywhere ${mine ? "bg-linear-to-br from-indigo-600 to-violet-600 text-white" : "bg-soft"}`}>
                       {!mine && <p className="mb-0.5 text-[11px] font-semibold opacity-80">{message.senderName}</p>}
                       <p className="whitespace-pre-line break-words">{message.text}</p>
-                      <time dateTime={message.createdAt} className={`mt-1 block text-[10px] ${mine ? "text-[#F4F1EA]/70" : "text-[var(--muted)]"}`}>
+                      <time dateTime={message.createdAt} className={`mt-1 block text-[10px] ${mine ? "text-white/85" : "text-muted"}`}>
                         {formatRelativeMinutes(message.createdAt, locale)}
                       </time>
                     </div>
@@ -254,9 +254,9 @@ export function MessagesClient() {
               maxLength={1000}
               aria-label={ta ? "செய்தி எழுது" : "Write a message"}
               placeholder={ta ? "செய்தி எழுது..." : "Write a message..."}
-              className="h-11 min-w-0 flex-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 text-sm outline-none focus:border-[#1F5C42]"
+              className="h-11 min-w-0 flex-1 rounded-full border border-line bg-background px-4 text-sm focus:border-link"
             />
-            <button type="submit" disabled={!text.trim() || sending} aria-label={ta ? "அனுப்பு" : "Send"} className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#1F5C42] text-[#F4F1EA] disabled:opacity-50">
+            <button type="submit" disabled={!text.trim() || sending} aria-label={ta ? "அனுப்பு" : "Send"} className="grid size-11 place-items-center rounded-full bg-action text-white disabled:opacity-50">
               <Send className="h-5 w-5" />
             </button>
           </form>
@@ -306,7 +306,7 @@ export function MessagesClient() {
               <p className="mt-4 max-w-xs text-sm text-[var(--muted)]">
                 {ta ? "இன்னும் உரையாடல்கள் இல்லை." : "No conversations yet."}
               </p>
-              <button type="button" onClick={() => setNewOpen(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA]">
+              <button type="button" onClick={() => setNewOpen(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-white">
                 <SquarePen className="h-4 w-4" />
                 {ta ? "புதிய செய்தி" : "New message"}
               </button>
@@ -319,7 +319,7 @@ export function MessagesClient() {
                 return (
                   <li key={conversation.id}>
                     <button type="button" onClick={() => openConversation(conversation.id)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
-                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-xs font-bold text-[#F4F1EA]">
+                      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-action text-xs font-bold text-white">
                         {other?.initials ?? "AR"}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -356,13 +356,13 @@ export function MessagesClient() {
               onChange={(event) => setSearch(event.target.value)}
               placeholder={ta ? "பெயரைத் தேடு..." : "Search by name..."}
               aria-label={ta ? "பயனரைத் தேடு" : "Search people"}
-              className="mt-2 h-11 w-full rounded-full border border-[var(--border)] bg-[var(--background)] px-4 text-sm outline-none focus:border-[#1F5C42]"
+              className="mt-2 h-11 w-full rounded-full bg-soft px-4 text-sm"
             />
             <ul className="mt-2 divide-y divide-[var(--border)]">
               {results.map((user) => (
                 <li key={user.id}>
                   <button type="button" onClick={() => void startConversation(user.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-[10px] font-bold text-[#F4F1EA]">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
                       {user.initials}
                     </span>
                     <span className="min-w-0">

@@ -21,7 +21,7 @@ const MESSAGE_OPTIONS: { value: MessagePermission; en: string; ta: string }[] = 
 ];
 
 export function SettingsClient() {
-  const { locale, t, logout, showToast } = useArena();
+  const { locale, t, logout, showToast, theme, toggleTheme } = useArena();
   const ta = locale === "ta";
   const [settings, setSettings] = useState<Settings | null>(null);
   const [account, setAccount] = useState<{ email: string; displayName: string } | null>(null);
@@ -122,7 +122,7 @@ export function SettingsClient() {
           aria-label={label}
           disabled={savingKey === key}
           onClick={() => void updateSetting({ [key]: !value }, key)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${value ? "bg-[#1F5C42]" : "bg-[var(--border)]"} disabled:opacity-60`}
+          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${value ? "bg-action" : "bg-line"} disabled:opacity-60`}
         >
           <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${value ? "left-[22px]" : "left-0.5"}`} />
         </button>
@@ -150,7 +150,7 @@ export function SettingsClient() {
         <p className="mt-4 max-w-xs text-sm text-[var(--muted)]">
           {ta ? "அமைப்புகளைப் பார்க்க உள்நுழையவும்." : "Sign in to see your settings."}
         </p>
-        <Link href={`/${locale}/profile`} className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA]">
+        <Link href={`/${locale}/profile`} className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-action px-4 text-sm font-semibold text-white">
           {ta ? "உள்நுழை" : "Sign in"}
         </Link>
       </section>
@@ -162,12 +162,18 @@ export function SettingsClient() {
       <h1 id="settings-title" className="text-xl font-semibold">{ta ? "அமைப்புகள்" : "Settings"}</h1>
 
       <div className="mt-5 space-y-4">
+        <button role="switch" aria-checked={theme === "dark"} onClick={toggleTheme} className="flex w-full items-center justify-between rounded-xl border border-line p-4 text-sm font-bold">
+          {t("common.darkMode")}
+          <span className={`relative h-6 w-11 rounded-full ${theme === "dark" ? "bg-action" : "bg-muted"}`}>
+            <span className={`absolute top-0.5 size-5 rounded-full bg-white ${theme === "dark" ? "right-0.5" : "left-0.5"}`} />
+          </span>
+        </button>
         <div className="rounded-xl border border-[var(--border)] p-4">
           <h2 className="flex items-center gap-2 text-sm font-bold">
             <UserRound className="h-4 w-4" />
             {ta ? "கணக்கு" : "Account"}
           </h2>
-          <p className="mt-3 text-sm font-semibold">{account?.displayName ?? ""}</p>
+          <p className="mt-3 wrap-anywhere text-sm font-semibold">{account?.displayName ?? ""}</p>
           <p className="truncate text-xs text-[var(--muted)]">{account?.email ?? ""}</p>
 
           <form onSubmit={handlePasswordChange} className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
@@ -201,10 +207,10 @@ export function SettingsClient() {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
-              placeholder={ta ? "புதிய கடவுச்சொல்லை உறுதி செய்" : "Confirm new password"}
+              placeholder={ta ? "மீண்டும் உள்ளிடவும்" : "Confirm new password"}
               className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
             />
-            <button type="submit" disabled={changingPassword} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-60">
+            <button type="submit" disabled={changingPassword} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-60">
               <Check className="h-4 w-4" />
               {changingPassword ? (ta ? "மாற்றுகிறது…" : "Updating…") : (ta ? "கடவுச்சொல்லை மாற்று" : "Update password")}
             </button>
@@ -226,7 +232,7 @@ export function SettingsClient() {
                   checked={settings?.allowMessages === option.value}
                   disabled={savingKey === "allowMessages"}
                   onChange={() => void updateSetting({ allowMessages: option.value }, "allowMessages")}
-                  className="h-4 w-4 accent-[#1F5C42]"
+                  className="size-4 accent-action"
                 />
                 {ta ? option.ta : option.en}
               </label>
@@ -247,7 +253,7 @@ export function SettingsClient() {
         </div>
 
         <div className="rounded-xl border border-[var(--border)] p-4">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#C8102E]">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-danger">
             <ShieldAlert className="h-4 w-4" />
             {ta ? "கணக்கு நடவடிக்கைகள்" : "Account actions"}
           </h2>

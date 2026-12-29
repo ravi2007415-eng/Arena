@@ -1,251 +1,208 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, CirclePlus, RefreshCw } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, CircleUserRound, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import type { FeedPost, SportId } from "@/lib/arena-types";
 import { pickLocalized } from "@/lib/i18n";
 import { SPORT_IDS } from "@/lib/sport-themes";
 import { useArena } from "../ArenaProvider";
 import { HomeFeedPostCard } from "./HomeFeedPostCard";
-import { SportGlyph } from "./SportGraphics";
+import { LoadingSkeleton } from "./SportGraphics";
 import { StoryBar } from "./StoryBar";
+import { ArenaLogo } from "./ArenaLogo";
+import { useFeed } from "./useFeed";
 
 const PAGE_SIZE = 5;
+const districtsToBrowse = ["chennai", "coimbatore", "madurai", "salem", "tiruchirappalli"];
+const colors = ["#df4a31", "#6543cc", "#0b808c", "#ba387d", "#2261ab"];
+
+function FeedSidebar({ posts, onDistrict, showFilters }: {
+  posts: FeedPost[]; onDistrict: (id: string) => void; showFilters: () => void;
+}) {
+  const { currentUser, t, locale, districts, followedOrganizerIds, toggleFollowOrganizer } = useArena();
+  const ta = locale === "ta";
+  const organizers = Array.from(new Map(posts.map(post => [post.authorId, post])).values())
+    .filter(post => post.authorId && post.authorId !== currentUser?.id && !followedOrganizerIds.includes(post.authorId))
+    .slice(0, 5);
+  return (
+    <aside className="sticky top-9 hidden w-[270px] shrink-0 self-start text-sm min-[1120px]:block">
+      <Link href={`/${locale}/profile`} className="flex items-center gap-3">
+        <span className="grid size-12 shrink-0 place-items-center rounded-full bg-soft font-bold">
+          {currentUser?.avatarInitials || <CircleUserRound size={32} strokeWidth={1.4} />}
+        </span>
+        <span className="min-w-0">
+          <strong className="block truncate">{currentUser ? pickLocalized(currentUser.name, locale) : (ta ? "அரீனாவில் இணையுங்கள்" : "Join Arena")}</strong>
+          <span className="block text-xs text-muted">{currentUser ? t("navigation.profile") : ta ? "உங்கள் அணியைக் காண்க" : "Find your community"}</span>
+        </span>
+        <span className="ml-auto shrink-0 text-xs font-bold text-link">{currentUser ? (ta ? "காண்க" : "View") : (ta ? "உள்நுழை" : "Log in")}</span>
+      </Link>
+      <div className="mt-7 mb-3 flex items-center justify-between">
+        <h2 className="font-bold text-muted">{organizers.length ? (ta ? "பரிந்துரைகள்" : "Suggested for you") : (ta ? "மாவட்டங்கள்" : "Explore districts")}</h2>
+        <button className="min-h-10 text-xs font-bold" onClick={showFilters}>{ta ? "வடிகட்டு" : "Filters"}</button>
+      </div>
+      <div className="grid gap-3.5">
+        {organizers.length ? organizers.map((post, i) => (
+          <div key={post.authorId} className="flex items-center gap-3">
+            <span style={{ background: colors[i] }} className="grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold text-white">{post.authorInitials}</span>
+            <div className="min-w-0">
+              <p className="truncate font-bold">{pickLocalized(post.authorName, locale)}</p>
+              <p className="text-xs text-muted">{t(`sports.${post.sport}`)}</p>
+            </div>
+            <button className="ml-auto min-h-11 text-xs font-bold text-link" onClick={() => toggleFollowOrganizer(post.authorId)}>{t("social.followOrganizer")}</button>
+          </div>
+        )) : districtsToBrowse.map((id, i) => {
+          const district = districts.find(item => item.id === id);
+          return district && (
+            <button key={id} onClick={() => onDistrict(id)} className="flex min-h-11 items-center gap-3 text-left font-semibold hover:text-link">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold tracking-wide" style={{ background: `${colors[i]}20`, color: colors[i] }}>
+                <span className="dark:brightness-175">{id.slice(0, 2).toUpperCase()}</span>
+              </span>
+              {pickLocalized(district.name, locale)}
+              <ChevronRight size={16} className="ml-auto text-muted" />
+            </button>
+          );
+        })}
+      </div>
+      <footer className="mt-9 flex flex-wrap gap-x-3 gap-y-2 text-xs text-muted">
+        <Link href="/about">{ta ? "அறிமுகம்" : "About"}</Link>
+        <Link href="/contact">{ta ? "தொடர்பு" : "Contact"}</Link>
+        <Link href="/privacy">{ta ? "தனியுரிமை" : "Privacy"}</Link>
+        <Link href="/terms">{ta ? "விதிகள்" : "Terms"}</Link>
+        <p className="mt-2 w-full">© Arena · {ta ? "தமிழ்நாடு" : "Tamil Nadu"}</p>
+      </footer>
+    </aside>
+  );
+}
+
+// Editorial slides are separate from user posts and never affect social counts.
+function WelcomeSlides() {
+  const { locale, t } = useArena();
+  const ta = locale === "ta";
+  const [slide, setSlide] = useState(0);
+  const slides = [
+    ["athletics", ta ? "களத்தில் சந்திப்போம்." : "See you on the track.", ta ? "உள்ளூர் போட்டிகளைத் தேடுங்கள்." : "Find local matches across Tamil Nadu.", "explore", t("navigation.explore")],
+    ["tennis", ta ? "உங்கள் ஆட்டம்." : "Your game, your story.", ta ? "போட்டி அறிவிப்பைப் பகிருங்கள்." : "Share a match notice or a photo with your community.", "post", t("navigation.createPost")],
+    ["basketball", ta ? "சிறந்த தருணங்கள்." : "Replay the highlights.", ta ? "ஆட்டத்தின் சிறந்த தருணங்களைப் பாருங்கள்." : "Catch the best moments from the court.", "reels", t("navigation.reels")],
+  ];
+  const [image, title, description, href, action] = slides[slide];
+  return (
+    <section aria-label={ta ? "அரீனா அறிமுகம்" : "Welcome to Arena"}>
+      <div className="flex items-center gap-3 px-3 py-3 sm:px-0">
+        <ArenaLogo className="size-10 !rounded-full" />
+        <div>
+          <p className="flex items-center gap-1 text-sm font-bold">Arena <BadgeCheck className="size-4 fill-action text-white" /></p>
+          <p className="text-xs text-muted">{ta ? "தமிழ்நாடு" : "Tamil Nadu"}</p>
+        </div>
+        <span className="ml-auto text-xs font-medium text-muted">{ta ? "அறிமுகம்" : "Getting started"}</span>
+      </div>
+      <div className="relative isolate aspect-square overflow-hidden bg-black text-white sm:rounded-lg">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/sports/${image}.webp`} alt="" className="absolute inset-0 -z-10 size-full object-cover" />
+        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent px-6 pt-24 pb-6 sm:px-8 sm:pb-8">
+          <h2 className="text-2xl font-bold tracking-tight sm:text-4xl">{title}</h2>
+          <p className="mt-1 text-sm">{description}</p>
+          <Link href={`/${locale}/${href}`} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-bold text-black">{action}<ChevronRight size={16} /></Link>
+        </div>
+        {[-1, 1].map((step) => (
+          <button key={step} onClick={() => setSlide((slide + step + slides.length) % slides.length)}
+            aria-label={step === 1 ? (ta ? "அடுத்து" : "Next") : (ta ? "முந்தையது" : "Previous")}
+            className={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center ${step === 1 ? "right-1" : "left-1"}`}>
+            <span className="rounded-full bg-white/90 p-1 text-black shadow-md">{step === 1 ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex justify-center gap-1.5 py-3" aria-live="polite">
+        <span className="sr-only">{title}</span>
+        {slides.map(([id], index) => <span key={id} className={`size-1.5 rounded-full ${index === slide ? "bg-link" : "bg-line"}`} />)}
+      </div>
+    </section>
+  );
+}
 
 export function SocialHomepageClient() {
   const { locale, t, districts, followedOrganizerIds } = useArena();
-  const [posts, setPosts] = useState<FeedPost[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [feedTab, setFeedTab] = useState<"forYou" | "following">("forYou");
-  const [sportFilter, setSportFilter] = useState<SportId | "all">("all");
-  const [districtFilter, setDistrictFilter] = useState<string>("all");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
-
-  const loadPosts = () => {
-    setLoading(true);
-    setLoadError(false);
-    void fetch("/api/posts?type=matches", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Unable to load match notices");
-        const payload = (await response.json()) as { data?: FeedPost[] };
-        setPosts(Array.isArray(payload.data) ? payload.data : []);
-      })
-      .catch(() => setLoadError(true))
-      .finally(() => setLoading(false));
-  };
-
+  const ta = locale === "ta";
+  const { posts, loading, loadError, loadPosts } = useFeed();
+  const [tab, setTab] = useState(0);
+  const [sport, setSport] = useState<SportId | "all">("all");
+  const [district, setDistrict] = useState("all");
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const [open, setOpen] = useState(false);
+  const more = useRef<HTMLDivElement>(null);
+  const filtered = posts.filter(post =>
+    (tab !== 1 || followedOrganizerIds.includes(post.authorId)) &&
+    (tab !== 2 || post.type === "match") &&
+    (sport === "all" || sport === post.sport) &&
+    (district === "all" || district === post.districtId)
+  );
+  const filtering = sport !== "all" || district !== "all";
+  const clear = () => { setSport("all"); setDistrict("all"); setVisible(PAGE_SIZE); };
   useEffect(() => {
-    let cancelled = false;
-    void fetch("/api/posts?type=matches", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Unable to load match notices");
-        const payload = (await response.json()) as { data?: FeedPost[] };
-        if (!cancelled) setPosts(Array.isArray(payload.data) ? payload.data : []);
-      })
-      .catch(() => { if (!cancelled) setLoadError(true); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
-
-  const selectFeedTab = (tab: "forYou" | "following") => {
-    setFeedTab(tab);
-    setVisibleCount(PAGE_SIZE);
-  };
-
-  const selectSportFilter = (sport: SportId | "all") => {
-    setSportFilter(sport);
-    setVisibleCount(PAGE_SIZE);
-  };
-
-  const selectDistrictFilter = (districtId: string) => {
-    setDistrictFilter(districtId);
-    setVisibleCount(PAGE_SIZE);
-  };
-
-  const matchNotices = useMemo(() => {
-    return posts
-      .filter((post) => {
-        if (post.type !== "match" || !post.approved || post.isDraft) return false;
-        if (feedTab === "following") {
-          if (!followedOrganizerIds.includes(post.authorId)) return false;
-        }
-        if (sportFilter !== "all" && post.sport !== sportFilter) return false;
-        if (districtFilter !== "all" && post.districtId !== districtFilter) return false;
-        return true;
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [posts, feedTab, followedOrganizerIds, sportFilter, districtFilter]);
-
-  useEffect(() => {
-    const target = loadMoreRef.current;
-    if (!target || visibleCount >= matchNotices.length) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisibleCount((count) => Math.min(count + PAGE_SIZE, matchNotices.length));
-        }
-      },
-      { rootMargin: "320px 0px" }
-    );
+    const target = more.current;
+    if (!target || visible >= filtered.length) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(n => n + PAGE_SIZE);
+    }, { rootMargin: "320px" });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [visibleCount, matchNotices.length]);
-
-  const shownPosts: FeedPost[] = matchNotices.slice(0, visibleCount);
+  }, [visible, filtered.length]);
 
   return (
-    <section aria-label={t("social.matchNoticeFeed")} className="mx-auto w-full min-w-0 max-w-[470px] pb-5">
-      <div className="sticky top-16 z-20 border-b border-[var(--border)] bg-[var(--background)]">
-        <div className="grid grid-cols-2">
-          <button
-            type="button"
-            onClick={() => selectFeedTab("forYou")}
-            aria-pressed={feedTab === "forYou"}
-            className={`min-h-12 border-b-2 px-3 text-sm font-semibold transition-colors ${
-              feedTab === "forYou"
-                ? "border-[#1F5C42] text-[var(--foreground)]"
-                : "border-transparent text-[var(--muted)]"
-            }`}
-          >
-            {t("social.forYou")}
-          </button>
-          <button
-            type="button"
-            onClick={() => selectFeedTab("following")}
-            aria-pressed={feedTab === "following"}
-            className={`min-h-12 border-b-2 px-3 text-sm font-semibold transition-colors ${
-              feedTab === "following"
-                ? "border-[#1F5C42] text-[var(--foreground)]"
-                : "border-transparent text-[var(--muted)]"
-            }`}
-          >
-            {t("social.rankFollowing")}
-          </button>
-        </div>
-
-        <div className="space-y-2.5 px-3 py-3">
-          <div className="no-scrollbar flex gap-2 overflow-x-auto" aria-label={t("social.sportFilter")}>
-            <button
-              type="button"
-              aria-pressed={sportFilter === "all"}
-              onClick={() => selectSportFilter("all")}
-              className={`min-h-10 shrink-0 rounded-full border px-3 text-xs font-semibold ${
-                sportFilter === "all"
-                  ? "border-[#1F5C42] bg-[#1F5C42] text-[#F4F1EA]"
-                  : "border-[var(--border)] text-[var(--foreground)]"
-              }`}
-            >
-              {t("social.filterAll")}
-            </button>
-            {SPORT_IDS.map((sport) => (
-              <button
-                key={sport}
-                type="button"
-                aria-pressed={sportFilter === sport}
-                onClick={() => selectSportFilter(sport)}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
-                  sportFilter === sport
-                    ? "border-[#1F5C42] bg-[#1F5C42] text-[#F4F1EA]"
-                    : "border-[var(--border)] text-[var(--foreground)]"
-                }`}
-              >
-                <SportGlyph sport={sport} className="h-3.5 w-3.5" />
-                {t(`sports.${sport}`)}
-              </button>
-            ))}
-          </div>
-
-          <div className="no-scrollbar flex gap-2 overflow-x-auto" aria-label={t("social.manualDistrict")}>
-            <button
-              type="button"
-              aria-pressed={districtFilter === "all"}
-              onClick={() => selectDistrictFilter("all")}
-              className={`min-h-10 shrink-0 rounded-full border px-3 text-xs font-semibold ${
-                districtFilter === "all"
-                  ? "border-[#C8102E] bg-[#C8102E] text-[#F4F1EA]"
-                  : "border-[var(--border)] text-[var(--foreground)]"
-              }`}
-            >
-              {t("social.allTamilNadu")}
-            </button>
-            {districts.map((district) => (
-              <button
-                key={district.id}
-                type="button"
-                aria-pressed={districtFilter === district.id}
-                onClick={() => selectDistrictFilter(district.id)}
-                className={`min-h-10 shrink-0 rounded-full border px-3 text-xs font-semibold ${
-                  districtFilter === district.id
-                    ? "border-[#C8102E] bg-[#C8102E] text-[#F4F1EA]"
-                    : "border-[var(--border)] text-[var(--foreground)]"
-                }`}
-              >
-                {pickLocalized(district.name, locale)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <StoryBar />
-
-      {shownPosts.length > 0 ? (
-        <div className="divide-y divide-[var(--border)]">
-          {shownPosts.map((post) => (
-            <HomeFeedPostCard key={post.id} post={post} />
+    <div className="flex justify-center gap-14 pb-8 lg:pt-6 min-[1120px]:px-5">
+      <section aria-label={t("social.matchNoticeFeed")} className="w-full min-w-0 max-w-[520px]">
+        <div className={`flex items-center border-b border-line px-3 sm:gap-7 sm:px-0 ${ta ? "gap-2" : "gap-4"}`}>
+          {[t("social.forYou"), t("social.rankFollowing"), ta ? "போட்டிகள்" : "Matches"].map((label, i) => (
+            <button key={i} aria-pressed={tab === i} className="feed-tab" onClick={() => { setTab(i); setVisible(PAGE_SIZE); }}>{label}</button>
           ))}
+          <button aria-label={ta ? "வடிகட்டிகள்" : "Filters"} aria-expanded={open} onClick={() => setOpen(!open)}
+            className={`ml-auto grid size-11 shrink-0 place-items-center ${filtering || open ? "text-link" : ""}`}><SlidersHorizontal size={20} /></button>
         </div>
-      ) : loading ? (
-        <div className="space-y-5 px-3 py-5" aria-label={t("social.loadingMatchNotices")}>
-          {[0, 1].map((item) => (
-            <div key={item} className="animate-pulse border-b border-[var(--border)] pb-5">
-              <div className="mb-3 flex items-center gap-3">
-                <div className="h-10 w-10 rounded-full bg-[var(--surface-elevated)]" />
-                <div className="space-y-2"><div className="h-3 w-28 rounded bg-[var(--surface-elevated)]" /><div className="h-2.5 w-20 rounded bg-[var(--surface-elevated)]" /></div>
-              </div>
-              <div className="aspect-[4/5] w-full rounded-sm bg-[var(--surface-elevated)]" />
+        {open && (
+          <div className="grid grid-cols-2 gap-2 px-3 pt-3 text-sm sm:px-0">
+            <select aria-label={t("social.sportFilter")} value={sport} onChange={e => { setSport(e.target.value as SportId | "all"); setVisible(PAGE_SIZE); }} className="h-11 rounded-lg bg-soft px-3">
+              <option value="all">{ta ? "எல்லா விளையாட்டுகளும்" : "All sports"}</option>
+              {SPORT_IDS.map(id => <option key={id} value={id}>{t(`sports.${id}`)}</option>)}
+            </select>
+            <select aria-label={t("social.manualDistrict")} value={district} onChange={e => { setDistrict(e.target.value); setVisible(PAGE_SIZE); }} className="h-11 rounded-lg bg-soft px-3">
+              <option value="all">{t("social.allTamilNadu")}</option>
+              {districts.map(item => <option key={item.id} value={item.id}>{pickLocalized(item.name, locale)}</option>)}
+            </select>
+          </div>
+        )}
+        {filtering && (
+          <button className="flex min-h-11 items-center gap-2 px-3 text-sm font-semibold text-link sm:px-0" onClick={clear} aria-label={t("social.clearFilters")}>
+            {[sport !== "all" && t(`sports.${sport}`), pickLocalized(districts.find(d => d.id === district)?.name, locale)].filter(Boolean).join(" · ")} <X size={16} />
+          </button>
+        )}
+        <StoryBar sport={sport} selectSport={(id) => { setSport(id === sport ? "all" : id); setVisible(PAGE_SIZE); }} />
+        {loading ? <LoadingSkeleton /> : filtered.length ? (
+          <div className="divide-y divide-line">
+            {filtered.slice(0, visible).map(post => <HomeFeedPostCard key={post.id} post={post} />)}
+            {visible < filtered.length && <div ref={more} className="h-10" />}
+          </div>
+        ) : (
+          <>
+            {tab === 0 && !filtering && <WelcomeSlides />}
+            <div role="status" className="px-4 py-4 text-center text-sm text-muted">
+              {loadError ? (
+                <>
+                  <p>{ta ? "பதிவுகளை இப்போது ஏற்ற முடியவில்லை." : "The feed is temporarily unavailable."}</p>
+                  <button onClick={loadPosts} className="inline-flex min-h-11 items-center gap-2 font-semibold text-link"><RefreshCw size={16} />{t("common.tryAgain")}</button>
+                </>
+              ) : (
+                <>
+                  <p>{filtering ? (ta ? "பொருந்தும் பதிவுகள் இல்லை." : "No posts match these filters.") : tab === 1 ? (ta ? "நீங்கள் பின்தொடர்பவர்களின் பதிவுகள் இங்கே தோன்றும்." : "Posts from organizers you follow will appear here.") : t("social.noMatchNoticesDescription")}</p>
+                  {filtering ? <button className="min-h-11 font-bold text-link" onClick={clear}>{t("social.clearFilters")}</button> :
+                    <Link className="inline-flex min-h-11 items-center font-bold text-link" href={`/${locale}/${tab === 1 ? "explore" : "post"}`}>{tab === 1 ? t("navigation.explore") : t("social.postFirstNotice")}</Link>}
+                </>
+              )}
             </div>
-          ))}
-        </div>
-      ) : (
-        <section className="px-6 py-16 text-center" aria-live="polite">
-          <CalendarDays className="mx-auto h-8 w-8 text-[var(--muted)]" strokeWidth={1.6} />
-          <h1 className="mt-4 text-lg font-semibold">{t("social.noMatchNotices")}</h1>
-          <p className="mx-auto mt-2 max-w-xs text-sm text-[var(--muted)]">
-            {t("social.noMatchNoticesDescription")}
-          </p>
-          {loadError ? (
-            <button type="button" onClick={loadPosts} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] px-4 text-sm font-semibold">
-              <RefreshCw className="h-4 w-4" />
-              {t("common.tryAgain")}
-            </button>
-          ) : matchNotices.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSportFilter("all");
-                setDistrictFilter("all");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className="mt-5 min-h-11 rounded-full border border-[var(--border)] px-4 text-sm font-semibold"
-            >
-              {t("social.clearFilters")}
-            </button>
-          ) : (
-            <Link href={`/${locale}/post`} className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#1F5C42] px-5 text-sm font-semibold text-[#F4F1EA]">
-              <CirclePlus className="h-4 w-4" />
-              {t("social.postFirstNotice")}
-            </Link>
-          )}
-        </section>
-      )}
-
-      {visibleCount < matchNotices.length && (
-        <div ref={loadMoreRef} className="h-12" aria-hidden="true" />
-      )}
-    </section>
+          </>
+        )}
+      </section>
+      <FeedSidebar posts={posts} onDistrict={id => { setDistrict(id); setVisible(PAGE_SIZE); window.scrollTo(0, 0); }}
+        showFilters={() => { setOpen(true); window.scrollTo(0, 0); }} />
+    </div>
   );
 }

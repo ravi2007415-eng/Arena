@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import {
   BadgeCheck,
   Bookmark,
@@ -17,8 +18,9 @@ import { formatLocaleDate, formatLocaleTime, formatRelativeMinutes, pickLocalize
 import { useArena } from "../ArenaProvider";
 import { SportGlyph } from "./SportGraphics";
 
-export function HomeFeedPostCard({ post }: { post: FeedPost }) {
+export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?: boolean }) {
   const {
+    currentUser,
     locale,
     t,
     districts,
@@ -43,6 +45,11 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
   const [heartVisible, setHeartVisible] = useState(false);
   const lastTapAt = useRef(0);
   const heartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [videoError, setVideoError] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
+  const hasPhoto = post.mediaUrl && !photoError;
+  const detailUrl = `/${locale}/post/${encodeURIComponent(post.id)}`;
 
   const title = pickLocalized(post.title, locale);
   const caption = pickLocalized(post.content, locale);
@@ -60,7 +67,43 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
   ].filter(Boolean);
   const shareUrl = typeof window === "undefined"
     ? ""
-    : `${window.location.origin}${window.location.pathname}#post-${encodeURIComponent(post.id)}`;
+    : `${window.location.origin}${detailUrl}`;
+
+  useEffect(() => {
+    const el = video.current;
+    if (!el) return;
+    let inView = false;
+    const update = () => {
+      if (!inView || document.hidden || commentsOpen || shareOpen) el.pause();
+      else if (reel && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        void el.play().catch(() => {});
+      }
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.intersectionRatio >= .6;
+      update();
+    }, { threshold: [.6] });
+    observer.observe(el);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+      el.pause();
+    };
+  }, [reel, commentsOpen, shareOpen]);
+
+  useEffect(() => {
+    if (!commentsOpen && !shareOpen && !menuOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setCommentsOpen(false);
+        setShareOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [commentsOpen, shareOpen, menuOpen]);
 
   useEffect(() => () => {
     if (heartTimer.current) clearTimeout(heartTimer.current);
@@ -70,7 +113,9 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
     if (commentsOpen) loadPostComments(post.id);
   }, [commentsOpen, loadPostComments, post.id]);
 
+  const published = post.approved && !post.isDraft;
   const showLikeHeart = () => {
+    if (!published) return;
     if (!liked) togglePostReaction(post.id, likeCount);
     setHeartVisible(true);
     if (heartTimer.current) clearTimeout(heartTimer.current);
@@ -102,11 +147,11 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
   };
 
   return (
-    <article id={`post-${post.id}`} className="min-w-0 bg-[var(--background)]">
-      <header className="flex min-h-[68px] items-center gap-3 px-3 py-2.5">
+    <article id={`post-${post.id}`} className={`min-w-0 bg-background ${reel ? "flex h-full snap-start snap-always flex-col" : ""}`}>
+      <header className="flex min-h-[64px] items-center gap-2.5 px-3 py-2 sm:px-0">
         <div
           aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-xs font-bold text-[#F4F1EA]"
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-linear-to-br from-indigo-500 to-fuchsia-700 text-xs font-bold text-white"
         >
           {post.authorInitials || "AR"}
         </div>
@@ -114,12 +159,12 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
           <div className="flex items-center gap-1.5">
             <span className="truncate text-sm font-semibold">{pickLocalized(post.authorName, locale)}</span>
             {post.authorVerified && (
-              <BadgeCheck className="h-4 w-4 shrink-0 fill-[#1F5C42] text-[var(--background)]" aria-label={t("social.verifiedOrganizer")} />
+              <BadgeCheck className="size-4 shrink-0 fill-action text-white" aria-label={t("social.verifiedOrganizer")} />
             )}
           </div>
-          <p className="truncate text-xs text-[var(--muted)]">{locationName}</p>
+          <p className="truncate text-xs text-muted">{[locationName, t(`sports.${post.sport}`)].filter(Boolean).join(" · ")}</p>
         </div>
-        {post.authorId !== "" && (
+        {post.authorId && post.authorId !== currentUser?.id && (
           <button
             type="button"
             onClick={() => toggleFollowOrganizer(post.authorId)}
@@ -127,7 +172,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             className={`min-h-11 rounded-full px-3 text-xs font-semibold ${
               following
                 ? "text-[var(--muted)]"
-                : "bg-[#1F5C42] text-[#F4F1EA]"
+                : "text-link"
             }`}
           >
             {following ? t("social.followingOrganizer") : t("social.followOrganizer")}
@@ -147,12 +192,12 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             <div className="absolute right-0 top-11 z-30 w-44 border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
               <button
                 type="button"
-                className="min-h-11 w-full px-3 text-left text-sm text-[#C8102E]"
+                className="min-h-11 w-full px-3 text-left text-sm text-danger"
                 onClick={() => {
                   submitReport({
                     targetType: "fixture",
                     fixtureId: post.fixtureId ?? post.id,
-                    reason: { en: "Incorrect match notice", ta: "தவறான போட்டி அறிவிப்பு" },
+                    reason: { en: "Report post", ta: "பதிவு குறித்த புகார்" },
                     notes: title,
                   });
                   setMenuOpen(false);
@@ -165,9 +210,18 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
         </div>
       </header>
 
-      <button
+      {post.mediaKind === "video" ? (
+        <div className={`relative overflow-hidden bg-black sm:rounded-lg ${reel ? "min-h-0 flex-1" : "aspect-[4/5]"}`}>
+          <video ref={video} src={post.mediaUrl} className="absolute inset-0 size-full object-contain"
+            aria-label={title} playsInline controls loop={reel} muted={reel} preload="metadata" onError={() => setVideoError(true)} />
+          {videoError && <p role="alert" className="absolute inset-0 grid place-items-center bg-black px-4 text-center text-white">
+            {locale === "ta" ? "வீடியோவை இயக்க முடியவில்லை." : "This video could not be played."}
+          </p>}
+        </div>
+      ) : <button
         type="button"
-        aria-label={t("social.doubleTapToLike")}
+        disabled={!published}
+        aria-label={published ? t("social.doubleTapToLike") : title}
         onPointerUp={handlePosterPointerUp}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -175,30 +229,32 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             showLikeHeart();
           }
         }}
-        className="relative aspect-[4/5] w-full touch-manipulation overflow-hidden border-0 bg-[#17191B] p-0 text-left text-[#F4F1EA] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2FB373]"
+        className={`relative block w-full overflow-hidden bg-black p-0 text-left text-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-link sm:rounded-lg ${hasPhoto ? "" : "aspect-[4/5]"}`}
       >
-        {post.mediaUrl ? (
+        {hasPhoto ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={post.mediaUrl}
             alt={title}
-            className="absolute inset-0 h-full w-full object-cover"
+            onError={() => setPhotoError(true)}
+            className="max-h-[min(80dvh,720px)] w-full object-contain"
             loading="lazy"
             decoding="async"
           />
         ) : (
-          <div className="absolute inset-0 flex flex-col justify-between p-5 sm:p-7">
+          <div className="absolute inset-0 flex flex-col justify-between overflow-auto bg-cover bg-center p-5 sm:p-7"
+            style={{ backgroundImage: "linear-gradient(160deg, #06103e70, #050919ed), url(/sports/stadium.webp)" }}>
             <div className="flex items-start justify-between gap-3">
               <span className="inline-flex min-h-8 items-center gap-2 border border-white/25 px-2.5 text-[11px] font-bold uppercase tracking-[0.12em]">
                 <SportGlyph sport={post.sport} className="h-4 w-4" />
-                {t("social.matchNotice")}
+                {post.type === "match" ? t("social.matchNotice") : (locale === "ta" ? "படம் கிடைக்கவில்லை" : "Photo unavailable")}
               </span>
               <span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-[#C8102E]" aria-hidden="true" />
             </div>
 
             <div className="my-auto max-w-[90%] py-6">
-              <div className="mb-4 h-1 w-12 bg-[#2FB373]" />
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#A9D7BC]">
+              <div className="mb-4 h-1 w-12 bg-amber-300" />
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-200">
                 {t(`sports.${post.sport}`)}
               </p>
               <h2 className="mt-3 break-words text-3xl font-extrabold leading-[1.08] sm:text-4xl">
@@ -218,7 +274,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
           </div>
         )}
 
-        {post.mediaUrl && (
+        {hasPhoto && post.type === "match" && (
           <span className="absolute left-3 top-3 inline-flex min-h-8 items-center gap-2 border border-white/25 bg-[#17191B]/85 px-2.5 text-[11px] font-bold uppercase tracking-[0.12em]">
             <SportGlyph sport={post.sport} className="h-4 w-4" />
             {t("social.matchNotice")}
@@ -228,13 +284,13 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
         {heartVisible && (
           <Heart
             aria-hidden="true"
-            className="arena-like-burst pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 fill-[#F4F1EA] text-[#F4F1EA]"
+            className="arena-like-burst pointer-events-none absolute left-1/2 top-1/2 size-20 -translate-x-1/2 -translate-y-1/2 fill-white text-white"
           />
         )}
-      </button>
+      </button>}
 
-      <div className="px-3 pb-4 pt-2">
-        <div className="flex min-h-12 items-center gap-1">
+      <div className="px-3 pt-1 pb-4 sm:px-0">
+        {published ? <div className="-mx-2 flex min-h-12 items-center">
           <button
             type="button"
             onClick={() => togglePostReaction(post.id, likeCount)}
@@ -242,7 +298,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             aria-pressed={liked}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full"
           >
-            <Heart className={`h-6 w-6 ${liked ? "fill-[#C8102E] text-[#C8102E]" : "text-[var(--foreground)]"}`} />
+            <Heart className={`size-6 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
           </button>
           <button
             type="button"
@@ -258,7 +314,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             aria-label={t("common.share")}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full"
           >
-            <Send className="h-5 w-5" />
+            <Send className="size-6" />
           </button>
           <button
             type="button"
@@ -267,14 +323,21 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             aria-pressed={saved}
             className="ml-auto inline-flex h-11 w-11 items-center justify-center rounded-full"
           >
-            <Bookmark className={`h-6 w-6 ${saved ? "fill-current text-[#1F5C42]" : "text-[var(--foreground)]"}`} />
+            <Bookmark className={`size-6 ${saved ? "fill-current" : ""}`} />
           </button>
-        </div>
+        </div> : (
+          <p className="py-2 text-sm font-semibold text-muted">
+            {post.status === "rejected"
+              ? (locale === "ta" ? "நிராகரிக்கப்பட்டது" : "Rejected")
+              : (locale === "ta" ? "ஒப்புதலுக்காகக் காத்திருக்கிறது" : "Awaiting approval")}
+          </p>
+        )}
 
-        <p className="text-sm font-semibold">
+        {published && <p className="text-sm font-semibold">
           {t("social.likesCount", { count: likeCount })}
-        </p>
-        <div className="mt-1 text-sm leading-relaxed">
+        </p>}
+        <Link href={detailUrl} className={`mt-1 block text-sm font-bold wrap-anywhere ${reel ? "truncate" : ""}`}>{title}</Link>
+        {!reel && caption !== title && <div className="mt-1 text-sm leading-relaxed wrap-anywhere">
           <span className="mr-1.5 font-semibold">{pickLocalized(post.authorName, locale)}</span>
           <span>{captionOpen || caption.length <= 120 ? caption : `${caption.slice(0, 120).trimEnd()}…`}</span>
           {caption.length > 120 && (
@@ -286,8 +349,8 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
               {captionOpen ? t("social.showLess") : t("social.showMore")}
             </button>
           )}
-        </div>
-        {comments.length > 0 && (
+        </div>}
+        {published && !reel && comments.length > 0 && (
           <button
             type="button"
             onClick={() => setCommentsOpen(true)}
@@ -296,7 +359,8 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             {t("social.viewComments", { count: comments.length })}
           </button>
         )}
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+        {!reel && <><div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+          {post.entryFee && <span>{pickLocalized(post.entryFee, locale)}</span>}
           {locationName && (
             <span className="inline-flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5" />
@@ -313,7 +377,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
         </div>
         <time dateTime={post.createdAt} className="mt-1 block text-[11px] uppercase tracking-wide text-[var(--muted)]">
           {formatRelativeMinutes(post.createdAt, locale)}
-        </time>
+        </time></>}
       </div>
 
       {commentsOpen && (
@@ -335,7 +399,7 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
             <div className="mt-2 max-h-[55dvh] space-y-4 overflow-y-auto py-2">
               {comments.map((comment) => (
                 <div key={comment.id} className="flex gap-3 text-sm">
-                  <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1F5C42] text-[10px] font-bold text-[#F4F1EA]">
+                  <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-action text-[10px] font-bold text-white">
                     {comment.authorInitials}
                   </span>
                   <p className="min-w-0 pt-1 leading-relaxed">
@@ -347,14 +411,15 @@ export function HomeFeedPostCard({ post }: { post: FeedPost }) {
               {comments.length === 0 && <p className="py-8 text-center text-sm text-[var(--muted)]">{t("social.noCommentsYet")}</p>}
             </div>
             <form onSubmit={handleCommentSubmit} className="mt-2 flex items-center gap-2 border-t border-[var(--border)] pt-3">
-              <input
-                value={commentText}
+                <input
+                  maxLength={500}
+                  value={commentText}
                 onChange={(event) => setCommentText(event.target.value)}
                 aria-label={t("social.writeComment")}
                 placeholder={t("social.writeComment")}
-                className="h-11 min-w-0 flex-1 rounded-full border border-[var(--border)] bg-[var(--background)] px-4 text-sm outline-none focus:border-[#1F5C42]"
+                className="h-11 min-w-0 flex-1 rounded-full border border-line bg-background px-4 text-sm focus:border-link"
               />
-              <button type="submit" disabled={commentText.trim().length < 2} className="inline-flex h-11 min-w-11 items-center justify-center rounded-full bg-[#1F5C42] px-4 text-sm font-semibold text-[#F4F1EA] disabled:opacity-45">
+              <button type="submit" disabled={commentText.trim().length < 2} className="inline-flex h-11 min-w-11 items-center justify-center rounded-full bg-action px-4 text-sm font-semibold text-white disabled:opacity-45">
                 {t("social.postComment")}
               </button>
             </form>
