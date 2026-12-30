@@ -5,6 +5,7 @@ import { Ban, Check, FileWarning, RefreshCw, ShieldCheck, Users, X } from "lucid
 import type { LocalizedText } from "@/lib/arena-types";
 import { formatRelativeMinutes, pickLocalized } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
+import { useAction, useResource, write } from "./community-client";
 
 interface PendingPost {
   id: string;
@@ -34,6 +35,7 @@ interface AdminUser {
   email: string;
   role: string;
   suspended: boolean;
+  verified: boolean;
   createdAt?: string;
 }
 
@@ -44,7 +46,45 @@ interface Stats {
   openReports: number;
 }
 
-type Tab = "pending" | "reports" | "users";
+type Tab = "pending" | "reports" | "users" | "support";
+
+interface SupportQueue {
+  contacts: { id: string; createdAt: string; name: string; contact: string; topic: string; message: string }[];
+  deletions: { id: string; createdAt: string; identifier: string; reason: string }[];
+}
+
+function SupportInbox() {
+  const { data, error, refresh } = useResource<SupportQueue>("/api/admin/support");
+  const { ta, locale, busy, run, t } = useAction();
+  if (error) return <button className="arena-btn my-4" onClick={refresh}>{t("common.tryAgain")}</button>;
+  if (!data) return <p role="status" className="py-4">…</p>;
+  const tickets = [
+    ...data.deletions.map(d => ({ ...d, kind: "deletion", title: ta ? "கணக்கை நீக்க உதவி" : "Account deletion help",
+      sender: d.identifier, text: d.reason })),
+    ...data.contacts.map(c => ({ ...c, kind: "contact", title: c.topic, sender: `${c.name} · ${c.contact}`, text: c.message })),
+  ];
+  return <div className="divide-y divide-line text-sm">
+    <div className="arena-row justify-between py-3">
+      <h2 className="font-bold">{ta ? "ஆதரவு கோரிக்கைகள்" : "Support requests"}</h2>
+      <button className="arena-btn" onClick={refresh}>{ta ? "புதுப்பி" : "Refresh"}</button>
+    </div>
+    {!tickets.length && <p className="py-8 text-center text-muted">{ta ? "நிலுவையில் கோரிக்கைகள் இல்லை." : "No open requests."}</p>}
+    {tickets.map(ticket => <article key={ticket.id} className="space-y-2 py-4 wrap-anywhere">
+      <p className="text-xs text-muted">{ticket.id} · {formatRelativeMinutes(ticket.createdAt, locale)}</p>
+      <h3 className="font-bold">{ticket.title}</h3>
+      <p>{ticket.sender}</p>
+      <p className="whitespace-pre-wrap">{ticket.text}</p>
+      {ticket.kind === "deletion" && <p className="text-xs text-muted">
+        {ta ? "அடையாளத்தைச் சரிபார்க்கவும். கோரிக்கையை மூடினால் கணக்கு நீக்கப்படாது." :
+          "Verify the requester’s identity. Closing this request leaves the account intact."}
+      </p>}
+      <button className="arena-btn" disabled={busy} onClick={() => run(async () => {
+        await write("/api/admin/support", { kind: ticket.kind, id: ticket.id }, "PATCH");
+        refresh();
+      })}>{ta ? "கோரிக்கையை மூடு" : "Close request"}</button>
+    </article>)}
+  </div>;
+}
 
 export function AdminClient() {
   const { locale, currentUser, showToast } = useArena();
@@ -139,16 +179,16 @@ export function AdminClient() {
     }
   };
 
-  const toggleSuspend = async (user: AdminUser) => {
+  const updateUser = async (user: AdminUser, field: "suspended" | "verified") => {
     setBusyId(user.id);
     try {
       const response = await fetch(`/api/admin/users/${encodeURIComponent(user.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ suspended: !user.suspended }),
+        body: JSON.stringify({ [field]: !user[field] }),
       });
       if (!response.ok) throw new Error("user update failed");
-      setUsers((list) => list.map((entry) => entry.id === user.id ? { ...entry, suspended: !user.suspended } : entry));
+      setUsers((list) => list.map((entry) => entry.id === user.id ? { ...entry, [field]: !user[field] } : entry));
       showToast({ title: ta ? "புதுப்பிக்கப்பட்டது." : "Updated.", variant: "success" });
     } catch {
       showToast({ title: ta ? "மீண்டும் முயற்சிக்கவும்." : "Please try again.", variant: "error" });
@@ -207,11 +247,12 @@ export function AdminClient() {
         ))}
       </div>
 
-      <div className="mt-5 grid grid-cols-3 border-b border-[var(--border)]">
+      <div className={`mt-5 grid ${ta ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-4"} border-b border-[var(--border)]`}>
         {([
           ["pending", ta ? "காத்திருப்பு" : "Pending"],
           ["reports", ta ? "புகார்கள்" : "Reports"],
           ["users", ta ? "பயனர்கள்" : "Users"],
+          ["support", ta ? "உதவி" : "Support"],
         ] as const).map(([value, label]) => (
           <button
             key={value}
@@ -225,6 +266,7 @@ export function AdminClient() {
         ))}
       </div>
 
+      {tab === "support" && <SupportInbox />}
       {tab === "pending" && (
         <div className="divide-y divide-[var(--border)]">
           {pendingPosts.length === 0 ? (
@@ -259,6 +301,18 @@ export function AdminClient() {
 
       {tab === "reports" && (
         <div className="divide-y divide-[var(--border)]">
+          <button className="arena-btn my-2" disabled={busyId !== null} onClick={async () => {
+            setBusyId("reports");
+            try {
+              const response = await fetch("/api/reports", { cache: "no-store" });
+              if (!response.ok) throw Error();
+              const payload = await response.json();
+              setReports(payload.data);
+              setStats(previous => previous && ({ ...previous, openReports: payload.openReports }));
+            } catch {
+              showToast({ title: ta ? "புகார்களை ஏற்ற முடியவில்லை." : "Could not refresh reports.", variant: "error" });
+            } finally { setBusyId(null); }
+          }}><RefreshCw size={16}/>{ta ? "புகார்களைப் புதுப்பி" : "Refresh reports"}</button>
           {reports.length === 0 ? (
             <p className="py-10 text-center text-sm text-[var(--muted)]">{ta ? "புகார்கள் இல்லை." : "No reports."}</p>
           ) : reports.map((report) => (
@@ -304,10 +358,15 @@ export function AdminClient() {
                 <p className="truncate text-xs text-[var(--muted)]">{user.email} · {user.role.replaceAll("_", " ")}</p>
               </div>
               {user.suspended && <span className="shrink-0 rounded-full bg-[#C8102E] px-2 py-0.5 text-[10px] font-bold uppercase text-white">{ta ? "நிறுத்தம்" : "Suspended"}</span>}
+              {currentUser && currentUser.id !== user.id && (
+                <button className="arena-btn text-xs" disabled={busyId === user.id} onClick={() => void updateUser(user, "verified")}>
+                  {user.verified ? (ta ? "சரிபார்ப்பை நீக்கு" : "Remove verification") : (ta ? "சரிபார்" : "Verify")}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busyId === user.id || user.id === currentUser?.id}
-                onClick={() => void toggleSuspend(user)}
+                onClick={() => void updateUser(user, "suspended")}
                 className="min-h-11 shrink-0 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
               >
                 {user.id === currentUser?.id

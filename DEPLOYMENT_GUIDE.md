@@ -22,6 +22,10 @@ Use the Vercel production environment for these values. Do not put credentials i
 
 Before a deployment, verify `/api/health` returns HTTP 200 and reports MongoDB connected and identifier indexes ready. The health request is read-only.
 
+If `mongoConfigured` is true but `databaseConnected` is false, check the production project's runtime logs for `[Arena] MongoDB`. Connection, ping and index errors log a category at most once per minute per warm module instance. Check the matching production environment variables, Atlas cluster status, database user permissions, DNS and TLS availability, and network access from the deployment. Keep network access limited to approved sources. Redeploy after environment changes, then check `/api/health` and `/api/posts`. Index preparation cannot repair a failed connection.
+
+For a fresh database, restrict public access until the owner has registered the first administrator. Concurrent initial signups are limited to one administrator by a unique sparse index.
+
 The account indexes are:
 
 - Case-insensitive unique email index: `uniq_profiles_email_ci`
@@ -35,7 +39,10 @@ The account indexes are:
 npm run lint
 npm run build
 npm test
+npm run test:api
 ```
+
+`test:api` uses only a temporary database on a loopback MongoDB server. The admin-only `GET /api/admin/support` returns up to 50 pending contacts and 50 pending deletion requests, oldest first. `PATCH /api/admin/support` with `{"kind":"contact","id":"<reference>"}` or `kind: "deletion"` closes one request. Retrying a closed reference returns the same `200` result. Anonymous and non-admin requests return `403`. Verify identity separately before handling any personal data request.
 
 Mongo integration tests must use a separate database whose name includes `test` and differs from `MONGODB_DB`:
 

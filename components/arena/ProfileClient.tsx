@@ -59,6 +59,12 @@ export function ProfileClient() {
   const userId = currentUser?.id;
 
   useEffect(() => {
+    const refresh = () => setAttempt(value => value + 1);
+    window.addEventListener("arena:connections", refresh);
+    return () => window.removeEventListener("arena:connections", refresh);
+  }, []);
+
+  useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
     void fetch("/api/profile/me", { cache: "no-store", signal: controller.signal })
@@ -126,7 +132,11 @@ export function ProfileClient() {
       });
       const result = (await response.json()) as { ok?: boolean; error?: string };
       if (!response.ok || !result.ok) {
-        setError(result.error ?? (ta ? "உள்நுழைய முடியவில்லை." : "Could not sign in."));
+        const tamil = response.status === 401 ? "மின்னஞ்சல் அல்லது கடவுச்சொல் தவறானது." :
+          response.status === 409 ? "இந்த மின்னஞ்சல் அல்லது தொலைபேசி எண்ணில் ஏற்கனவே கணக்கு உள்ளது." :
+          response.status === 400 ? "உங்கள் கணக்கு விவரங்களைச் சரிபார்க்கவும்." :
+          "இப்போது இணைக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.";
+        setError(ta ? tamil : result.error ?? "Could not sign in.");
         return;
       }
       const returnPath = new URLSearchParams(window.location.search).get("next");

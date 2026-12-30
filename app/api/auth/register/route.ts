@@ -85,22 +85,30 @@ export async function POST(request: Request) {
 
     const userId = crypto.randomUUID();
     await profiles.createIndex({ username: 1 }, { unique: true, sparse: true });
-    // Bootstrap the very first account as administrator so a fresh installation
-    // can review notices and manage the app without manual database edits.
+    // Concurrent signups may both observe an empty collection. Only one insert
+    // can claim the bootstrap marker, even across separate server instances.
     const isFirstAccount = (await profiles.countDocuments({}, { limit: 1 })) === 0;
-    const role: "admin" | "organizer" = isFirstAccount ? "admin" : "organizer";
+    if (isFirstAccount) await profiles.createIndex({ bootstrapAdmin: 1 }, { unique: true, sparse: true });
+    let role: "admin" | "organizer" = isFirstAccount ? "admin" : "organizer";
     const createdAt = new Date().toISOString();
-    await profiles.insertOne({
+    const account = {
       id: userId,
       username: `player_${userId.slice(0, 12).replace("-", "")}`,
       email,
       displayName,
       phone: phone ?? "",
-      role,
       verified: false,
       passwordHash: hashPassword(password),
       createdAt,
-    });
+    };
+    try {
+      await profiles.insertOne({ ...account, role, ...(isFirstAccount && { bootstrapAdmin: true }) });
+    } catch (error) {
+      if (!isFirstAccount || !isMongoDuplicateKeyError(error) ||
+          !await profiles.findOne({ bootstrapAdmin: true }, { projection: { _id: 1 } })) throw error;
+      role = "organizer";
+      await profiles.insertOne({ ...account, role });
+    }
 
     const token = createSessionToken({ userId });
     const response = NextResponse.json(

@@ -28,7 +28,7 @@ const TYPE_ICONS = {
 } as const;
 
 export function NotificationsClient() {
-  const { locale } = useArena();
+  const { locale, showToast, t } = useArena();
   const ta = locale === "ta";
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -75,15 +75,21 @@ export function NotificationsClient() {
     return () => { active = false; };
   }, []);
 
-  const markAllRead = () => {
-    setItems((list) => list.map((item) => ({ ...item, read: true })));
-    setUnread(0);
-    void fetch("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    }).catch(() => undefined);
-    window.dispatchEvent(new Event("arena:activity"));
+  const markRead = async (id?: string) => {
+    try {
+      const response = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+        keepalive: true,
+      });
+      if (!response.ok) throw Error();
+      setItems(list => list.map(item => !id || item.id === id ? { ...item, read: true } : item));
+      setUnread(count => id ? Math.max(0, count - 1) : 0);
+      window.dispatchEvent(new Event("arena:activity"));
+    } catch {
+      showToast({ title: t("common.tryAgain"), variant: "error" });
+    }
   };
 
   const describe = (item: NotificationItem) => {
@@ -102,7 +108,7 @@ export function NotificationsClient() {
         {unread > 0 && (
           <button
             type="button"
-            onClick={markAllRead}
+            onClick={() => void markRead()}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-xs font-semibold"
           >
             <CheckCheck className="h-4 w-4" />
@@ -140,18 +146,8 @@ export function NotificationsClient() {
             return (
               <li key={item.id}>
                 <Link
-                  href={item.postId ? `/${locale}/post/${item.postId}` : `/${locale}/profile`}
-                  onClick={() => {
-                    if (item.read) return;
-                    setItems((list) => list.map((entry) => entry.id === item.id ? { ...entry, read: true } : entry));
-                    setUnread((count) => Math.max(0, count - 1));
-                    void fetch("/api/notifications", {
-                      method: "PATCH",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ id: item.id }),
-                    }).catch(() => undefined);
-                    window.dispatchEvent(new Event("arena:activity"));
-                  }}
+                  href={item.postId ? `/${locale}/post/${item.postId}` : `/${locale}/u/${encodeURIComponent(item.actorId)}`}
+                  onClick={() => { if (!item.read) void markRead(item.id); }}
                   className={`flex items-center gap-3 py-3 ${item.read ? "" : "bg-[var(--surface)]"}`}
                 >
                   <span className="relative grid size-11 shrink-0 place-items-center rounded-full bg-linear-to-br from-indigo-500 to-fuchsia-700 text-xs font-bold text-white">

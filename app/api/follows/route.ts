@@ -24,7 +24,8 @@ export async function POST(request: Request) {
     action?: "follow" | "unfollow";
   } | null;
   const targetId = typeof body?.targetId === "string" ? body.targetId.trim() : "";
-  if (!targetId || targetId === session.userId) {
+  if (!targetId || targetId === session.userId ||
+      (body?.action !== undefined && body.action !== "follow" && body.action !== "unfollow")) {
     return NextResponse.json({ ok: false, error: "A valid target is required." }, { status: 400 });
   }
 
@@ -57,6 +58,7 @@ export async function POST(request: Request) {
         },
         { upsert: true }
       );
+      await db.collection("requests").deleteMany(pair);
       if (result.upsertedCount > 0) {
         const initials = session.displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
         await createNotification(db, {

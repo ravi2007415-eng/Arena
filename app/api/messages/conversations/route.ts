@@ -88,11 +88,6 @@ export async function POST(request: Request) {
 
     const conversations = db.collection(MONGO_COLLECTIONS.conversations);
     const pairKey = pairKeyFor(session.userId, targetUserId);
-    const existing = await conversations.findOne({ pairKey });
-    if (existing) {
-      return NextResponse.json({ ok: true, data: toConversation(existing) });
-    }
-
     const targetSettings = normalizeSettings(target.settings);
     if (targetSettings.allowMessages === "nobody") {
       return NextResponse.json({ ok: false, error: "This person is not accepting messages." }, { status: 403 });

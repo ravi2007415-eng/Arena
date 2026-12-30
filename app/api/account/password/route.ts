@@ -32,7 +32,8 @@ export async function POST(request: Request) {
 
   const currentPassword = body?.currentPassword ?? "";
   const newPassword = body?.newPassword ?? "";
-  if (!currentPassword || newPassword.length < MIN_PASSWORD_LENGTH) {
+  if (typeof currentPassword !== "string" || !currentPassword || currentPassword.length > 256 ||
+      typeof newPassword !== "string" || newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > 256) {
     return NextResponse.json(
       { ok: false, error: `Current password and a new password (at least ${MIN_PASSWORD_LENGTH} characters) are required.` },
       { status: 400 }
@@ -55,10 +56,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Current password is incorrect." }, { status: 401 });
     }
 
-    await profiles.updateOne(
-      { id: session.userId },
+    const result = await profiles.updateOne(
+      { id: session.userId, passwordHash: profile.passwordHash, deleting: { $ne: true } },
       { $set: { passwordHash: hashPassword(newPassword), updatedAt: new Date().toISOString() } }
     );
+    if (!result.matchedCount) return NextResponse.json({ ok: false, error: "Account changed. Try again." }, { status: 409 });
     return NextResponse.json({ ok: true });
   } catch {
     return storageUnavailableResponse("The password was not changed.");

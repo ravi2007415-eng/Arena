@@ -90,7 +90,7 @@ export function PostDetailClient({ postId }: { postId: string }) {
           </div>
           <div className="aspect-[4/5] w-full bg-[var(--surface-elevated)]" />
         </div>
-      ) : post ? (
+      ) : post && !notFound && !loadError ? (
         <>
           {currentUser?.id === post.authorId && <PostTools post={post}/>}
           <HomeFeedPostCard post={post} />

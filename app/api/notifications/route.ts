@@ -65,6 +65,11 @@ export async function PATCH(request: Request) {
   }
 
   const body = (await request.json().catch(() => null)) as { id?: string } | null;
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      (body.id !== undefined && (typeof body.id !== "string" || !body.id.trim())) ||
+      Object.keys(body).some(key => key !== "id")) {
+    return NextResponse.json({ ok: false, error: "Invalid notification." }, { status: 400 });
+  }
 
   const db = await getMongoDb();
   if (!db) return storageUnavailableResponse("Notifications were not updated.");

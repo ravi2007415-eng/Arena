@@ -1,4 +1,4 @@
-const CACHE_NAME = "arena-shell-v4";
+const CACHE_NAME = "arena-shell-v5";
 const APP_SHELL = [
   "/en",
   "/ta",
@@ -25,7 +25,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith("arena-shell-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
@@ -59,6 +59,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Never cache Next.js router requests, private documents or arbitrary fetches.
+  if (event.request.destination !== "image" || !/^\/(icons|sports)\//.test(url.pathname)) return;
   event.respondWith(
     caches.match(event.request).then(
       (cached) =>

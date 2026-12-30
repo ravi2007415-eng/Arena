@@ -84,12 +84,14 @@ export async function enablePush(locale: "en" | "ta") {
 export async function disablePush() {
   const subscription = await existingSubscription();
   if (!subscription) return;
-  await fetch("/api/activity", {
+  const response = await fetch("/api/activity", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint: subscription.endpoint, remove: true }),
-  }).catch(() => undefined);
-  await subscription.unsubscribe().catch(() => undefined);
+  });
+  if (!response.ok || !(await subscription.unsubscribe())) {
+    throw new Error("Could not turn off push notifications.");
+  }
 }
 
 /** Remove the server-side binding for this browser without revoking browser permission. */

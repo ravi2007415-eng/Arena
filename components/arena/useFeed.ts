@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FeedPost } from "@/lib/arena-types";
 
-export function useFeed(type: "feed" | "reels" = "feed", params = "") {
+export function useFeed(type: "feed" | "reels" = "feed", params = "", following?: string[]) {
   const url = `/api/posts?type=${type}${params}`;
   const [page, setPage] = useState<{ url: string; data: FeedPost[]; cursor?: string; error?: boolean }>();
   const end = useRef<HTMLDivElement>(null);
@@ -43,10 +43,10 @@ export function useFeed(type: "feed" | "reels" = "feed", params = "") {
       window.removeEventListener("online",loadPosts);
       window.removeEventListener("arena-refresh",loadPosts);
     };
-  },[url,attempt]);
+  },[url,attempt,following]);
   useEffect(()=>{
     const node=end.current;
-    if (!node || page?.url!==url || !page.cursor) return;
+    if (!node || page?.url!==url || !page.cursor || page.error) return;
     node.dataset.cursor=page.cursor;
     const observer=new IntersectionObserver(([item])=>{
       if (item.isIntersecting) node.dispatchEvent(new Event("arena-more"));

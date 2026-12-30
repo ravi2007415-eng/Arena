@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test",
+    "test:api": "node scripts/check-api.mjs",
     "security-check": "node scripts/security-check.mjs",
     "db:prepare-profile-indexes": "node scripts/prepare-profile-indexes.mjs"
   },

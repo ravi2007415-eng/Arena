@@ -119,8 +119,10 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
     } catch {
       // Ignore unreadable local storage.
     }
-    void fetch(`/api/stories/${encodeURIComponent(activeStory.id)}/view`, { method: "POST" }).catch(() => undefined);
-  }, [activeStory]);
+    if (currentUser && activeStory.authorId !== currentUser.id) {
+      void fetch(`/api/stories/${encodeURIComponent(activeStory.id)}/view`, { method: "POST" }).catch(() => undefined);
+    }
+  }, [activeStory, currentUser]);
 
   useEffect(() => {
     if (viewerGroup === null) return;

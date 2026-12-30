@@ -38,7 +38,7 @@ export function MatchActions({ post }: { post: FeedPost }) {
   const now = data?.now;
   const upcoming = !post.date || now === undefined || Date.parse(`${post.date}T${post.time || "09:00"}:00+05:30`) > now;
   const myEntry = data?.entries.find(e => e.userId === currentUser?.id);
-  const result = post.result ?? data?.results[0]?.result;
+  const result = data ? data.results[0]?.result : post.result;
   const teams = data?.teams.filter(t => t.mine && t.sport===post.sport) ?? [];
   const status = (s: string) => !ta ? s : s==="pending"?"காத்திருப்பு":s==="accepted"?"ஏற்கப்பட்டது":"நிராகரிப்பு";
   return <section id="match" className="arena-panel mx-3 mb-6 space-y-3 text-sm">

@@ -54,6 +54,8 @@ function Connections({ info, mine, refresh }: { info: Details; mine: boolean; re
           {actions[0]?.[0] === "unblock" ? <span>{person.displayName}</span> : <PersonLink person={person}/>}
           {actions.map(([action, name]) => <button className="arena-btn" key={action} disabled={busy} onClick={() => run(async () => {
             await write(`/api/people/${person.id}`, { action }, "PATCH"); refresh();
+            window.dispatchEvent(new Event("arena:activity"));
+            window.dispatchEvent(new Event("arena:connections"));
           })}>{name}</button>)}
         </div>)}
       </details> : null)}
@@ -84,9 +86,10 @@ export function MyConnections({ id }: { id: string }) {
 }
 export function PlayerProfile() {
   const { id } = useParams<{ id: string }>();
-  const { currentUser } = useArena();
+  const { currentUser, syncFollowing } = useArena();
   const { run, ta, locale, busy, t } = useAction();
   const router = useRouter();
+  // useParams already escapes the leading @ as %40.
   const { data, error, refresh } = useResource<Details>(`/api/people/${id}`);
   const p = data?.profile;
   const grid = useResource<{ data: FeedPost[] }>(p && !data.locked ? `/api/posts?type=feed&authorId=${p.id}` : "");
@@ -95,8 +98,15 @@ export function PlayerProfile() {
   const address = `/${locale}/u/${p.id}`;
   function act(action: string) {
     void run(async () => {
-      if (action === "follow" || action === "unfollow") await write("/api/follows", { targetId: data!.profile.id, action });
-      else await write(`/api/people/${data!.profile.id}`, { action }, "PATCH");
+      const targetId = data!.profile.id;
+      if (action === "follow" || action === "unfollow") {
+        const result = await write<{ following: boolean }>("/api/follows", { targetId, action });
+        syncFollowing(targetId, result.following);
+      } else {
+        await write(`/api/people/${targetId}`, { action }, "PATCH");
+        if (action === "block") syncFollowing(targetId, false);
+      }
+      window.dispatchEvent(new Event("arena:activity"));
       if (action === "block") {
         router.push(`/${locale}`);
         router.refresh();

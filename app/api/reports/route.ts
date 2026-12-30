@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { storageUnavailableResponse } from "@/lib/api-errors";
+import { getSessionUser } from "@/lib/auth-session";
 
 const recentReports = new Map<string, number[]>();
 
@@ -22,11 +23,12 @@ export async function GET(request: Request) {
   const db = await getMongoDb();
   if (!db) return storageUnavailableResponse("Reports are temporarily unavailable.");
   try {
-    const items = await db
-      .collection(MONGO_COLLECTIONS.reports)
-      .find({}, { sort: { createdAt: -1 }, limit: 100 })
-      .toArray();
-    return NextResponse.json({ ok: true, data: items });
+    const reports = db.collection(MONGO_COLLECTIONS.reports);
+    const [items, openReports] = await Promise.all([
+      reports.find({}, { sort: { createdAt: -1 }, limit: 100 }).toArray(),
+      reports.countDocuments({ status: "open" }),
+    ]);
+    return NextResponse.json({ ok: true, data: items, openReports });
   } catch {
     return storageUnavailableResponse("Reports are temporarily unavailable.");
   }
@@ -49,7 +51,10 @@ export async function POST(request: Request) {
     notes?: string;
   } | null;
 
-  if (!body?.fixtureId || !body?.reasonEn) {
+  if (typeof body?.fixtureId !== "string" || !body.fixtureId.trim() || body.fixtureId.length > 128 ||
+      typeof body.reasonEn !== "string" || !body.reasonEn.trim() || body.reasonEn.length > 500 ||
+      (body.reasonTa !== undefined && (typeof body.reasonTa !== "string" || body.reasonTa.length > 500)) ||
+      (body.notes !== undefined && typeof body.notes !== "string")) {
     return NextResponse.json(
       { ok: false, error: "Target fixture and reason are required." },
       { status: 400 }
@@ -73,7 +78,8 @@ export async function POST(request: Request) {
   const db = await getMongoDb();
   if (!db) return storageUnavailableResponse("The report was not saved.");
   try {
-    await db.collection(MONGO_COLLECTIONS.reports).insertOne(doc);
+    const session = await getSessionUser(request);
+    await db.collection(MONGO_COLLECTIONS.reports).insertOne({ ...doc, ...(session && { reporterId: session.userId }) });
   } catch {
     return storageUnavailableResponse("The report was not saved.");
   }

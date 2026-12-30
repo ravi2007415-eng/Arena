@@ -111,18 +111,31 @@ export function MessagesClient() {
   // Realtime delivery over Server-Sent Events, with a slow polling fallback when
   // the stream cannot connect (for example behind a buffering proxy).
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || needsSignIn) return;
     let active = true;
     let fetchingActive = false;
     let fallback: ReturnType<typeof setInterval> | undefined;
 
+    const sessionEnded = () => {
+      if (!active) return;
+      active = false;
+      setMessages([]);
+      setConversations([]);
+      setActiveId(null);
+      setNeedsSignIn(true);
+    };
     const loadList = async () => {
       if (document.hidden || !navigator.onLine) return;
       try {
         const response = await fetch("/api/messages/conversations", { cache: "no-store" });
+        if (response.status === 401) return sessionEnded();
         if (!active || !response.ok) return;
         const payload = (await response.json()) as { data?: Conversation[] };
-        if (active && Array.isArray(payload.data)) setConversations(payload.data);
+        if (active && Array.isArray(payload.data)) {
+          setConversations(payload.data);
+          setLoadError(false);
+          setNeedsSignIn(false);
+        }
       } catch {
         // The next stream event or reconnect will retry.
       }
@@ -133,7 +146,8 @@ export function MessagesClient() {
       fetchingActive = true;
       try {
         const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, { cache: "no-store" });
-        if ([401, 403, 404].includes(response.status)) {
+        if (response.status === 401) return sessionEnded();
+        if ([403, 404].includes(response.status)) {
           if (active) {
             setMessages([]);
             setActiveId(null);
@@ -181,17 +195,24 @@ export function MessagesClient() {
     const ensureFallback = () => {
       if (fallback) return;
       fallback = setInterval(() => {
-        if (source?.readyState === 1) return;
+        if (streamReady) return;
         void loadList();
         void loadActive();
       }, 6000);
     };
 
+    let streamReady = false;
     if (source) {
-      source.addEventListener("open", onOpen);
+      ensureFallback();
+      source.addEventListener("ready", () => {
+        streamReady = true;
+        onOpen();
+      });
+      source.addEventListener("session-ended", sessionEnded);
       source.addEventListener("conversations", onConversations);
       source.addEventListener("messages", onMessages);
       source.onerror = () => {
+        streamReady = false;
         // EventSource reconnects on its own; poll slowly until it is back.
         ensureFallback();
         window.dispatchEvent(new Event("arena:activity"));
@@ -220,7 +241,7 @@ export function MessagesClient() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
     };
-  }, [activeId, currentUser]);
+  }, [activeId, currentUser, needsSignIn]);
 
   useEffect(() => {
     const list = listRef.current;

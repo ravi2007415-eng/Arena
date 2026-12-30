@@ -1,5 +1,5 @@
 import type { Db } from "mongodb";
-import webpush from "web-push";
+import { sendNotification, WebPushError } from "web-push";
 
 export function pushKeys() {
   const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject } = process.env;
@@ -13,10 +13,10 @@ export async function sendPush(db: Db, userId: string, page: "messages" | "notif
     const docs = await subs.find({ userId }, { limit: 10 }).toArray();
     await Promise.allSettled(docs.map(async sub => {
       try {
-        await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys },
+        await sendNotification({ endpoint: sub.endpoint, keys: sub.keys },
           JSON.stringify({ page, locale: sub.locale }), { vapidDetails, timeout: 3000, TTL: 3600 });
       } catch (error) {
-        if (error instanceof webpush.WebPushError && [404,410].includes(error.statusCode)) await subs.deleteOne({ _id: sub._id });
+        if (error instanceof WebPushError && [404,410].includes(error.statusCode)) await subs.deleteOne({ _id: sub._id });
       }
     }));
   } catch { /* Delivery failure must not undo the underlying event. */ }

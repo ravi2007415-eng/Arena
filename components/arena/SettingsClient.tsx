@@ -27,6 +27,7 @@ const TAMIL_PUSH_ERRORS: Record<string, string> = {
   "Notifications are blocked in your browser settings.": "உங்கள் உலாவி அமைப்புகளில் அறிவிப்புகள் தடுக்கப்பட்டுள்ளன.",
   "Notification permission was not granted.": "அறிவிப்பு அனுமதி வழங்கப்படவில்லை.",
   "Could not save the push subscription.": "புஷ் சந்தாவைச் சேமிக்க முடியவில்லை.",
+  "Could not turn off push notifications.": "புஷ் அறிவிப்புகளை அணைக்க முடியவில்லை.",
 };
 
 const TAMIL_PASSWORD_ERRORS: Record<string, string> = {
@@ -235,6 +236,15 @@ export function SettingsClient() {
     );
   }
 
+  if (!settings || !account) {
+    return <section className="px-4 py-12 text-center">
+      <p role="alert" className="mb-3 text-sm text-muted">
+        {ta ? "அமைப்புகளை ஏற்ற முடியவில்லை." : "Could not load your settings."}
+      </p>
+      <button className="arena-btn" onClick={() => window.location.reload()}>{t("common.tryAgain")}</button>
+    </section>;
+  }
+
   return (
     <section className="px-4 py-6 sm:px-0" aria-labelledby="settings-title">
       <h1 id="settings-title" className="text-xl font-semibold">{ta ? "அமைப்புகள்" : "Settings"}</h1>
@@ -369,6 +379,9 @@ export function SettingsClient() {
             {ta ? "கணக்கு நடவடிக்கைகள்" : "Account actions"}
           </h2>
           <div className="mt-3 flex flex-col gap-2">
+            <Link href="/contact" className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold">
+              {ta ? "உதவி மையம்" : "Contact support"}
+            </Link>
             <Link href="/delete-account" className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold">
               {ta ? "கணக்கை நீக்கு" : "Delete account"}
             </Link>

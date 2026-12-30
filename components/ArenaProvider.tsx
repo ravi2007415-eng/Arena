@@ -58,6 +58,7 @@ interface ArenaContextValue {
   deleteCurrentUserAccount: () => void;
   districts: typeof DISTRICTS;
   followedOrganizerIds: string[];
+  syncFollowing: (id: string, following: boolean) => void;
   toggleFollowOrganizer: (organizerId: string) => void;
   supportedPostIds: string[];
   postLikeCounts: Record<string, number>;
@@ -160,7 +161,11 @@ export function ArenaProvider({
   }, [theme]);
 
   const showToast = useCallback((toast: Omit<ToastItem, "id">) => {
-    setToasts((items) => [...items, { ...toast, id: `${Date.now()}-${Math.random()}` }]);
+    const next = { ...toast, id: `${Date.now()}-${Math.random()}` };
+    setToasts(items => {
+      const previous = items.filter(item => item.onUndo || item.title !== toast.title || item.variant !== toast.variant);
+      return [...previous.slice(-1), next];
+    });
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -185,11 +190,13 @@ export function ArenaProvider({
       .then((response) => {
         if (!response.ok) throw new Error("Logout failed.");
         clearSession();
+        // Discard retained route segments (messages, admin data and settings).
+        window.location.replace(`/${locale}/profile`);
       })
       .catch(() => {
         showToast({ title: t("common.tryAgain"), variant: "error" });
       });
-  }, [clearSession, showToast, t]);
+  }, [clearSession, showToast, t, locale]);
 
   // Called after DELETE /api/account has already cleared the server session and erased the data.
   const deleteCurrentUserAccount = clearSession;
@@ -248,6 +255,11 @@ export function ArenaProvider({
     };
   }, []);
 
+  const syncFollowing = useCallback((id: string, following: boolean) => {
+    setFollowedOrganizerIds(ids => ids.includes(id) === following ? ids :
+      following ? [id, ...ids] : ids.filter(item => item !== id));
+  }, []);
+
   const toggleFollowOrganizer = useCallback((organizerId: string) => {
     if (!currentUser) {
       showToast({ title: t("common.signInRequired"), variant: "info" });
@@ -265,8 +277,11 @@ export function ArenaProvider({
         action: wasFollowing ? "unfollow" : "follow",
       }),
     })
-      .then((response) => {
+      .then(async (response) => {
         if (!response.ok) throw new Error("Follow failed");
+        const result = await response.json();
+        syncFollowing(organizerId, result.following === true);
+        if (result.requested) showToast({ title: locale === "ta" ? "கோரிக்கை அனுப்பப்பட்டது." : "Follow request sent.", variant: "info" });
       })
       .catch(() => {
         setFollowedOrganizerIds((ids) => {
@@ -275,7 +290,7 @@ export function ArenaProvider({
         });
         showToast({ title: t("common.tryAgain"), variant: "error" });
       });
-  }, [currentUser, followedOrganizerIds, showToast, t]);
+  }, [currentUser, followedOrganizerIds, showToast, t, syncFollowing, locale]);
 
   const togglePostReaction = useCallback((postId: string, baseCount: number) => {
     if (!currentUser) {
@@ -442,6 +457,7 @@ export function ArenaProvider({
     deleteCurrentUserAccount,
     districts: DISTRICTS,
     followedOrganizerIds,
+    syncFollowing,
     toggleFollowOrganizer,
     supportedPostIds,
     postLikeCounts,
@@ -466,6 +482,7 @@ export function ArenaProvider({
     logout,
     deleteCurrentUserAccount,
     followedOrganizerIds,
+    syncFollowing,
     toggleFollowOrganizer,
     supportedPostIds,
     postLikeCounts,

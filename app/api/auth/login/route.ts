@@ -28,9 +28,9 @@ export async function POST(request: Request) {
     password?: string;
   } | null;
 
-  const email = normalizeEmail(body?.email ?? "");
-  const password = body?.password ?? "";
-  if (!email || !password) {
+  const email = typeof body?.email === "string" ? normalizeEmail(body.email) : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!email || !password || email.length > 254 || password.length > 256) {
     return NextResponse.json(
       { ok: false, error: "Email and password are required." },
       { status: 400 }
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       .findOne({ email }, { collation: PROFILE_EMAIL_COLLATION });
     if (
       !profile ||
-      profile.suspended === true ||
+      profile.suspended === true || profile.deleting === true ||
       typeof profile.passwordHash !== "string" ||
       !verifyPassword(password, profile.passwordHash)
     ) {

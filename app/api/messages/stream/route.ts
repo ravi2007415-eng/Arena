@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   try {
     session = await getSessionUser(request);
   } catch {
-    session = null;
+    return jsonError("Messages are temporarily unavailable.", 503);
   }
   if (!session) return jsonError("Sign in to view messages.", 401);
 
@@ -40,14 +40,15 @@ export async function GET(request: Request) {
 
   let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    closed = true;
+    if (timer) clearTimeout(timer);
+    request.signal.removeEventListener("abort", stop);
+  };
+  request.signal.addEventListener("abort", stop, { once: true });
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const stop = () => {
-        if (closed) return;
-        closed = true;
-        if (timer) clearTimeout(timer);
-      };
       const cleanup = () => {
         if (closed) return;
         stop();
@@ -78,6 +79,11 @@ export async function GET(request: Request) {
       const tick = async () => {
         if (closed) return;
         try {
+          if (ticks > 0 && ticks % 20 === 0 && !(await getSessionUser(request))) {
+            send("session-ended", {});
+            cleanup();
+            return;
+          }
           const { noContact } = await audience(db, userId);
           const [docs, unread] = await Promise.all([
             conversations
@@ -105,7 +111,7 @@ export async function GET(request: Request) {
 
           if (activeId) {
             const conversation = await conversations.findOne(
-              { id: activeId, participantIds: userId },
+              { id: activeId, participantIds: { $all: [userId], $nin: noContact } },
               { projection: { _id: 0, typingBy: 1, typingUntil: 1 } }
             );
             let nextMessage: string;
@@ -135,11 +141,9 @@ export async function GET(request: Request) {
             if (!send("ready", { ok: true })) return;
           }
         } catch {
-          // Transient database error: keep the stream alive and retry.
-          if (!ready) {
-            timer = setTimeout(tick, 300);
-            return;
-          }
+          // Let EventSource reconnect and the client fall back to polling.
+          cleanup();
+          return;
         }
         ticks += 1;
         if (ticks % 20 === 0 && !write(": ping\n\n")) return;
@@ -148,10 +152,7 @@ export async function GET(request: Request) {
 
       void tick();
     },
-    cancel() {
-      closed = true;
-      if (timer) clearTimeout(timer);
-    },
+    cancel: stop,
   });
 
   return new Response(stream, {

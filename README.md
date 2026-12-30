@@ -35,7 +35,10 @@ The first account created on an empty database is assigned the `admin` role so a
 npm run lint
 npm run build
 npm test
+npm run test:api
 ```
+
+`test:api` requires a built app and a local MongoDB server on `127.0.0.1:27017` (override the port with `ARENA_TEST_MONGO_PORT`). It starts a separate Next.js process, uses a random test database, then drops that database. It checks the API methods declared under `app/api`, including concurrent signup, privacy, media, messaging, moderation, support and cleanup. Browser push delivery requires a separate device test.
 
 The optional Mongo integration suite requires a separate test database through `ARENA_TEST_MONGODB_URI` and `ARENA_TEST_MONGODB_DB`. It must not use the production database.
 
@@ -62,7 +65,7 @@ Review the dry-run counts and confirm the target database before applying it. Th
 - Signup, login, logout, sessions, profile editing, saved notices, reports, and contact submissions use MongoDB.
 - The public feed includes approved notices, photos and videos. Organizer submissions remain pending until approved from the admin dashboard (`/en/admin`). Admin submissions publish immediately.
 - Create accepts one JPEG, PNG, WebP, MP4 or WebM file up to 4 MiB per post. Approved videos also appear in Reels. Playback depends on browser codec support. Arena stores original bytes in the MongoDB post document, so storage costs include media. The app does not transcode files or remove embedded metadata.
-- The existing `GET /api/posts` endpoint returns match notices. Use `?type=feed` for all post types or `?type=reels` for videos. The latest 100 records are returned. Files are served separately from `/api/posts/{id}/media` with visibility checks and byte-range support.
+- `GET /api/posts` returns match notices. Use `?type=feed` for all post types or `?type=reels` for videos. Feed and reels default to 18 posts per page, with a maximum `limit` of 100. Pass the returned `cursor` as a URL-encoded query parameter for the next page until it is null or absent. Files are served separately from `/api/posts/{id}/media` with visibility checks and byte-range support.
 - The sun/moon control saves the device's theme in browser storage. The More menu offers English and Tamil.
 - Likes, comments, comment likes and replies, follows, notifications, stories, and direct messages are persisted in MongoDB.
 - Likes, comments, and new saves require a published post. `GET /api/saved?include=posts` returns the signed-in user's saved IDs and the published posts among their latest 100 saves. A post can still appear in Saved after it leaves the home feed.
@@ -73,7 +76,8 @@ Review the dry-run counts and confirm the target database before applying it. Th
 - Settings control message privacy (`everyone`, `followers`, `nobody`), notification preferences, password change (`POST /api/account/password`), and optional browser push notifications. Message privacy is enforced when starting and sending messages.
 - Browser push notifications subscribe through the Settings toggle when VAPID keys are configured. Logging out or deleting the account removes the server-side subscription for that browser.
 - The sports hub at `/{locale}/sports` requires a signed-in account. It covers teams and join requests, match registration and reminders, tournaments, results, and standings. Sports APIs return `401` to anonymous callers.
-- Account deletion is permanent and self-service. `/delete-account` (linked from Settings) requires a signed-in session, the current password, and typing `DELETE`, then calls `DELETE /api/account`. It erases the profile, posts, media, comments, likes, saves, stories, messages, teams, entries, reminders, notifications, and push subscriptions, then signs the browser out. The last active administrator cannot be deleted (`409`) until another active administrator exists. The legacy `POST /api/account/delete-request` endpoint only records a request for logged-out visitors.
+- Account deletion is permanent and self-service. `/delete-account` (linked from Settings) requires a signed-in session, the current password, and typing `DELETE`, then calls `DELETE /api/account`. It erases the profile, posts, media, comments, likes, saves, stories, messages, teams, entries, reminders, notifications, and push subscriptions, then signs the browser out. The last active administrator cannot be deleted (`409`) until another active administrator exists.
+- `/contact` sends support messages to the admin inbox. The account deletion help option uses `POST /api/account/delete-request`. Administrators can verify users, review reports, and close support requests. Closing a request leaves the account intact. Requests require manual follow-up.
 - Stories accept text, a 4 MiB image/video file, or an image URL. They expire after 24 hours, and authors can keep them as profile highlights. OTP/Google sign-in and password reset are not enabled.
 - The web app is installable as a PWA: `public/sw.js` provides an offline fallback (`/offline`), install and update banners, and touch pull-to-refresh.
 

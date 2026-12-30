@@ -127,12 +127,12 @@ export function SocialHomepageClient() {
   const [sport, setSport] = useState<SportId | "all">("all");
   const [district, setDistrict] = useState("all");
   const { posts, loading, loadError, loadPosts, end } = useFeed("feed",
-    (sport!=="all"?`&sport=${sport}`:"")+(district!=="all"?`&districtId=${district}`:"")+(tab===1?"&following=1":tab===2?"&matches=1":""));
+    (sport!=="all"?`&sport=${sport}`:"")+(district!=="all"?`&districtId=${district}`:"")+(tab===1?"&following=1":tab===2?"&matches=1":""),
+    tab === 1 ? followedOrganizerIds : undefined);
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLDivElement>(null);
   const filtered = posts.filter(post =>
-    (tab !== 1 || followedOrganizerIds.includes(post.authorId)) &&
     (tab !== 2 || post.type === "match") &&
     (sport === "all" || sport === post.sport) &&
     (district === "all" || district === post.districtId)

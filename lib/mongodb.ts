@@ -71,6 +71,25 @@ function getClientPromise(uri: string): Promise<MongoClient> {
   return globalThis.__arenaMongoClientPromise;
 }
 
+// Driver errors can contain connection details. Only log fixed categories.
+let nextDiagnostic = 0;
+function logDatabaseFailure(stage: "connect" | "ping" | "indexes", error: unknown) {
+  if (Date.now() < nextDiagnostic) return;
+  nextDiagnostic = Date.now() + 60_000;
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const message = error instanceof Error ? error.message : "";
+  const category =
+    code === 18 || /authentication failed|bad auth/i.test(message) ? "authentication" :
+    code === 13 ? "authorization" :
+    code === 26 ? "missing collection" :
+    /querySrv|queryTxt|ENOTFOUND|EAI_AGAIN|ENODATA/i.test(message) ? "DNS" :
+    /certificate|TLS|SSL/i.test(message) ? "TLS" :
+    error instanceof Error && /MongoParseError|MongoInvalidArgumentError/.test(error.name) ? "configuration" :
+    /timed out|ECONN|ETIMEDOUT|server selection/i.test(message) ? "network or server selection" :
+    "unclassified";
+  console.error(`[Arena] MongoDB ${stage} failed: ${category}`);
+}
+
 export async function getMongoDb(): Promise<Db | null> {
   const config = getMongoConfig();
   if (!config) return null;
@@ -78,8 +97,8 @@ export async function getMongoDb(): Promise<Db | null> {
   try {
     const client = await getClientPromise(config.uri);
     return client.db(config.dbName);
-  } catch {
-    // Keep error details private and allow a later request to reconnect.
+  } catch (error) {
+    logDatabaseFailure("connect", error);
     return null;
   }
 }
@@ -98,7 +117,8 @@ export async function areProfileIdentifierIndexesReady(db: Db): Promise<boolean>
       phoneIndex.key?.phone === 1 &&
       phoneIndex.partialFilterExpression?.phone?.$gt === ""
     );
-  } catch {
+  } catch (error) {
+    logDatabaseFailure("indexes", error);
     return false;
   }
 }
@@ -126,7 +146,8 @@ export async function getDatabaseStatus() {
         connected = true;
         identifierIndexesReady = await areProfileIdentifierIndexesReady(db);
         ready = identifierIndexesReady;
-      } catch {
+      } catch (error) {
+        logDatabaseFailure("ping", error);
         ready = false;
       }
     }

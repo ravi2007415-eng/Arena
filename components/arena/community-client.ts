@@ -54,7 +54,13 @@ export function useResource<T>(url: string, delay = 0) {
       } catch { if (!controller.signal.aborted) setState({ url, error: true }); }
     }, delay);
     window.addEventListener("online", refresh);
-    return () => { clearTimeout(timer); controller.abort(); window.removeEventListener("online", refresh); };
+    window.addEventListener("arena-refresh", refresh);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("arena-refresh", refresh);
+    };
   }, [url, version, delay, refresh]);
   return { data: state?.url === url ? state.data : undefined, error: state?.url === url && state.error, refresh };
 }
