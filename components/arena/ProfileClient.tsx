@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Bookmark, Check, Clapperboard, Grid3x3, LogOut, Pencil, UserRound, X } from "lucide-react";
+import { Bookmark, Check, Clapperboard, Grid3x3, LogOut, Pencil, Pin, UserRound, X } from "lucide-react";
 import type { FeedPost } from "@/lib/arena-types";
 import { pickLocalized } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 import { PostThumbnail } from "./PostThumbnail";
 import { MyConnections } from "./People";
+import { CreatorAnalytics } from "./CreatorAnalytics";
+import { SavedCollections } from "./SavedCollections";
+import { PlayerCard, ProfileAvatar, ShareProfile } from "./ProfileTools";
 import { upload, useAction, write } from "./community-client";
 
 interface ProfileData {
@@ -16,6 +19,12 @@ interface ProfileData {
   sports?: string;
   position?: string;
   achievements?: string;
+  team?: string;
+  experience?: string;
+  available?: boolean;
+  links?: string[];
+  registrations?: number;
+  pinnedPosts?: FeedPost[];
   id: string;
   displayName: string;
   email: string;
@@ -50,6 +59,7 @@ export function ProfileClient() {
   const [ownPosts, setOwnPosts] = useState<FeedPost[]>([]);
   const [savedPosts, setSavedPosts] = useState<FeedPost[]>([]);
   const [tab, setTab] = useState<"posts" | "reels" | "saved" | "drafts" | "archive">("posts");
+  const [pinnedPosts, setPinnedPosts] = useState<FeedPost[]>([]);
   const { run, busy } = useAction();
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -74,6 +84,7 @@ export function ProfileClient() {
         if (controller.signal.aborted) return;
         if (profile?.id !== userId) throw new Error("Unexpected profile");
         setProfile(profile);
+        setPinnedPosts(profile.pinnedPosts ?? []);
         setStats(stats ?? null);
         setProfileError(false);
       })
@@ -114,8 +125,25 @@ export function ProfileClient() {
     if (tab === "drafts") return ownPosts.filter(p => p.isDraft && !p.archived);
     if (tab === "archive") return ownPosts.filter(p => p.archived);
     if (tab === "saved") return savedPosts;
-    return ownPosts.filter(p => !p.archived && !p.isDraft && (tab !== "reels" || p.mediaKind === "video"));
-  }, [tab, ownPosts, savedPosts]);
+    const base = ownPosts.filter(p => !p.archived && !p.isDraft && (tab !== "reels" || p.mediaKind === "video"));
+    if (tab !== "posts") return base;
+    const live = pinnedPosts.filter(p => p.approved && !p.archived && !p.isDraft);
+    const ids = new Set(live.map(p => p.id));
+    return [...live, ...base.filter(p => !ids.has(p.id))];
+  }, [tab, ownPosts, savedPosts, pinnedPosts]);
+
+  const togglePin = (postId: string, pin: boolean) => {
+    void run(async () => {
+      try {
+        const result = await write<{ pinnedPosts: FeedPost[] }>("/api/profile/me/pins", { postId, pin }, "PATCH");
+        setPinnedPosts(result.pinnedPosts ?? []);
+        showToast({ title: pin ? (ta ? "பதிவு பின் செய்யப்பட்டது." : "Post pinned.") : (ta ? "பின் நீக்கப்பட்டது." : "Post unpinned."), variant: "success" });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        showToast({ title: code === "409" ? (ta ? "முதலில் ஒரு பதிவை அன்பின் செய்யவும்." : "Unpin a post first — up to 3 pins.") : (ta ? "மீண்டும் முயற்சிக்கவும்." : "Please try again."), variant: "error" });
+      }
+    });
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -154,17 +182,23 @@ export function ProfileClient() {
     const fields = new FormData(event.currentTarget);
     setSaving(true);
     try {
+      const links = String(fields.get("links") ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       const response = await fetch("/api/profile/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName: nameDraft, bio: bioDraft, username: fields.get("username") || undefined,
-          private: fields.has("private"), position: fields.get("position"), sports: fields.get("sports"), achievements: fields.get("achievements") }),
+          private: fields.has("private"), position: fields.get("position"), sports: fields.get("sports"), achievements: fields.get("achievements"),
+          team: fields.get("team"), experience: fields.get("experience"), available: fields.has("available"), links }),
       });
       const payload = (await response.json().catch(() => null)) as
         | { ok?: boolean; error?: string; profile?: Partial<ProfileData> }
         | null;
       if (!response.ok || !payload?.ok) {
-        showToast({ title: response.status === 409 ? (ta ? "பயனர்பெயர் ஏற்கனவே உள்ளது." : "Username taken.") : (ta ? "சேமிக்க முடியவில்லை." : "Could not save."), variant: "error" });
+        showToast({
+          title: response.status === 409 ? (ta ? "பயனர்பெயர் ஏற்கனவே உள்ளது." : "Username taken.") :
+            !ta && payload?.error ? payload.error : (ta ? "சேமிக்க முடியவில்லை." : "Could not save."),
+          variant: "error",
+        });
         return;
       }
       setProfile((previous) => previous
@@ -192,14 +226,16 @@ export function ProfileClient() {
         <h1 id="profile-title" className="sr-only">{ta ? "சுயவிவரம்" : "Profile"}</h1>
 
         <header className="flex items-center gap-4">
-          <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-indigo-500 to-fuchsia-700 text-xl font-bold text-white">
-            {profile?.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              currentUser.avatarInitials || <UserRound className="h-8 w-8" />
-            )}
-          </div>
+          <ProfileAvatar name={displayNameValue} src={profile?.avatarUrl}>
+            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-indigo-500 to-fuchsia-700 text-xl font-bold text-white">
+              {profile?.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={profile.avatarUrl} alt={`${displayNameValue} · Profile photo`} className="h-full w-full object-cover" />
+              ) : (
+                currentUser.avatarInitials || <UserRound className="h-8 w-8" />
+              )}
+            </div>
+          </ProfileAvatar>
           <div className="min-w-0 flex-1">
             <p className="truncate text-lg font-semibold">{displayNameValue}</p>
             {profile && <Link className="block truncate text-sm text-link" href={`/${locale}/u/${profile.username ? `@${profile.username}` : profile.id}`}>
@@ -272,6 +308,20 @@ export function ProfileClient() {
               {(ta ? ["விளையாட்டுகள்","ஆடும் நிலை","சாதனைகள்"] : ["Sports","Position","Achievements"])[i]}
               <input name={key} className="arena-field" defaultValue={profile?.[key]} maxLength={i===2?300:80}/>
             </label>)}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-sm">{ta ? "அணி / கிளப்" : "Team / club"}
+                <input name="team" className="arena-field" defaultValue={profile?.team} maxLength={80}/>
+              </label>
+              <label className="block text-sm">{ta ? "அனுபவம்" : "Experience"}
+                <input name="experience" className="arena-field" defaultValue={profile?.experience} maxLength={80}/>
+              </label>
+            </div>
+            <label className="block text-sm">{ta ? "இணைப்புகள் (HTTPS, ஒரு வரிக்கு ஒன்று)" : "Links (HTTPS, one per line, up to 3)"}
+              <textarea name="links" rows={2} className="arena-field resize-y" defaultValue={(profile?.links ?? []).join("\n")}
+                placeholder={"https://..."} />
+            </label>
+            <label className="arena-row min-h-11 text-sm"><input name="available" type="checkbox" defaultChecked={profile?.available}/>
+              {ta ? "விளையாடத் தயார்" : "Available to play"}</label>
             <label className="arena-row min-h-11 text-sm"><input name="private" type="checkbox" defaultChecked={profile?.private}/>
               {ta ? "தனிப்பட்ட கணக்கு" : "Private account"}</label>
             <div className="flex gap-2">
@@ -296,17 +346,26 @@ export function ProfileClient() {
             </button>
           </div>
         ) : (
-          <button type="button" disabled={profile?.id !== userId} onClick={() => {
-            if (!profile || profile.id !== userId) return;
-            setNameDraft(profile.displayName);
-            setBioDraft(profile.bio ?? "");
-            setEditing(true);
-          }} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-sm font-semibold disabled:opacity-50">
-            <Pencil className="h-4 w-4" />
-            {ta ? "சுயவிவரத்தைத் திருத்து" : "Edit profile"}
-          </button>
+          <div className="arena-row mt-4">
+            <button type="button" disabled={profile?.id !== userId} onClick={() => {
+              if (!profile || profile.id !== userId) return;
+              setNameDraft(profile.displayName);
+              setBioDraft(profile.bio ?? "");
+              setEditing(true);
+            }} className="arena-btn flex-1 justify-center disabled:opacity-50">
+              <Pencil className="h-4 w-4" />
+              {ta ? "சுயவிவரத்தைத் திருத்து" : "Edit profile"}
+            </button>
+            <div className="flex flex-1">
+              <ShareProfile id={profile?.username ? `@${profile.username}` : currentUser.id} displayName={displayNameValue} private={profile?.private} />
+            </div>
+          </div>
         )}
 
+        {!editing && profile && (
+          <PlayerCard profile={{ ...profile, registrations: profile.registrations ?? 0 }} omit={["sports", "position", "achievements"]} />
+        )}
+        <CreatorAnalytics />
         <MyConnections id={currentUser.id}/>
         <div className="arena-row justify-center">
           <button className="arena-btn" aria-pressed={tab==="drafts"} onClick={()=>setTab("drafts")}>{ta ? "வரைவுகள்" : "Drafts"}</button>
@@ -336,22 +395,46 @@ export function ProfileClient() {
           </button>
         </div>
 
-        {gridPosts.length > 0 ? (
+        {tab === "saved" ? (
+          <SavedCollections />
+        ) : gridPosts.length > 0 ? (
           <div className="mt-1 grid grid-cols-3 gap-1">
-            {gridPosts.map((post) => (
-              <Link
-                key={post.id}
-                href={`/${locale}/post/${post.id}`}
-                className="relative block aspect-[3/4] overflow-hidden bg-soft"
-              >
-                <PostThumbnail post={post} />
-                {!post.approved && !post.isDraft && (
-                  <span className="absolute left-1 top-1 rounded bg-[#C8102E] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                    {post.status === "rejected" ? (ta ? "நிராகரிப்பு" : "Rejected") : (ta ? "காத்திருப்பு" : "Pending")}
-                  </span>
-                )}
-              </Link>
-            ))}
+            {gridPosts.map((post) => {
+              const pinned = tab === "posts" && pinnedPosts.some(item => item.id === post.id);
+              const canPin = tab === "posts" && post.approved && !post.isDraft && !post.archived;
+              return (
+                <div className="relative min-w-0" key={post.id}>
+                  <Link
+                    href={`/${locale}/post/${post.id}`}
+                    className="relative block aspect-[3/4] overflow-hidden bg-soft"
+                  >
+                    <PostThumbnail post={post} />
+                    {!post.approved && !post.isDraft && (
+                      <span className="absolute left-1 top-1 rounded bg-[#C8102E] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                        {post.status === "rejected" ? (ta ? "நிராகரிப்பு" : "Rejected") : (ta ? "காத்திருப்பு" : "Pending")}
+                      </span>
+                    )}
+                    {pinned && (
+                      <span className="absolute top-1 left-1 inline-flex items-center gap-0.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase">
+                        <Pin size={10} />{ta ? "பின்" : "Pinned"}
+                      </span>
+                    )}
+                  </Link>
+                  {canPin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={pinned}
+                      aria-label={`${pinned ? (ta ? "பின் நீக்கு" : "Unpin post") : (ta ? "பதிவை பின் செய்" : "Pin post")}: ${pickLocalized(post.title, locale)}`}
+                      onClick={() => togglePin(post.id, !pinned)}
+                      className="absolute top-1 right-1 grid size-8 place-items-center rounded-full bg-black/65 text-white backdrop-blur-sm disabled:opacity-50"
+                    >
+                      <Pin size={14} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <p className="py-10 text-center text-sm text-[var(--muted)]">

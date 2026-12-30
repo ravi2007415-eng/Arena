@@ -2,105 +2,86 @@ import { randomUUID } from "node:crypto";
 import { readPostInput } from "@/lib/post-input";
 import { audience, fail, member, ok, spam, text as field } from "@/lib/community";
 import { NextResponse } from "next/server";
-import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
+import { getSessionUser } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
+import { storyExtras } from "@/lib/story-features";
+import { withResults } from "./polls";
+import { toStory } from "./serialize";
 
 const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 
-function toStory(doc: Record<string, unknown>) {
-  return {
-    id: String(doc.id ?? doc._id ?? ""),
-    authorId: String(doc.authorId ?? ""),
-    authorName: String(doc.authorName ?? "Arena user"),
-    authorInitials: String(doc.authorInitials ?? "AR"),
-    text: doc.text ? String(doc.text) : undefined,
-    mediaUrl: doc.mediaUrl ? String(doc.mediaUrl) : undefined,
-    createdAt: String(doc.createdAt ?? ""),
-    expiresAt: String(doc.expiresAt ?? ""),
-    video: doc.video === true,
-    highlight: doc.highlight === true,
-  };
-}
-
 export async function GET(request: Request) {
-  const db = await getMongoDb();
-  if (!db) return storageUnavailableResponse("Stories are temporarily unavailable.");
-
   try {
+    const archive = new URL(request.url).searchParams.get("archive") === "1";
     const uid = (await getSessionUser(request))?.userId;
+    if (archive && !uid) return fail("Sign in first.", 401);
+    const db = await getMongoDb();
+    if (!db) return storageUnavailableResponse("Stories are temporarily unavailable.");
     const access = await audience(db, uid);
+    const now = new Date().toISOString();
     const docs = await db
       .collection(MONGO_COLLECTIONS.stories)
-      .find({ authorId: { $nin: access.hidden }, expiresAt: { $gt: new Date().toISOString() } },
+      .find(archive ? { authorId: uid, expiresAt: { $lte: now } } :
+        { authorId: { $nin: access.hidden }, expiresAt: { $gt: now } },
         { projection: { media: 0, viewers: 0 }, sort: { createdAt: -1 }, limit: 100 })
       .toArray();
-    return NextResponse.json({ ok: true, data: docs.reverse().map(toStory) });
+    const stories = (archive ? docs : docs.reverse()).map(doc => ({
+      ...toStory(doc, archive),
+      canInteract: !!uid && !archive && doc.authorId !== uid && !access.noContact.includes(doc.authorId),
+    }));
+    return NextResponse.json({ ok: true, data: await withResults(db, stories, uid) },
+      { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return storageUnavailableResponse("Stories are temporarily unavailable.");
   }
 }
 
 export async function POST(request: Request) {
-  let session;
-  try {
-    session = await getSessionUser(request);
-  } catch (error) {
-    if (error instanceof SessionStorageUnavailableError) {
-      return storageUnavailableResponse("Account storage is temporarily unavailable.");
+  return member(request, async (db, session) => {
+    const input = await readPostInput(request);
+    if (input instanceof Response) return input;
+    const { body, media } = input;
+    const text = field(body.text, 300);
+    const mediaUrl = typeof body.mediaUrl === "string" ? body.mediaUrl.trim() : "";
+    if (mediaUrl && !media) {
+      const url = URL.parse(mediaUrl);
+      if (mediaUrl.length > 2048 || !url || !/^https?:$/.test(url.protocol) || url.username || url.password)
+        return fail("Invalid image URL.");
     }
-    return storageUnavailableResponse();
-  }
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Sign in to share a story." }, { status: 401 });
-  }
+    const extras = storyExtras(body, spam);
+    if (!extras || spam(text)) return fail("Invalid story.");
+    const fallback = extras.poll?.question || extras.question || extras.style?.stickers.join(" ");
+    if (!text && !mediaUrl && !media && !fallback) return fail("Add content to your story.");
+    const recent = await db.collection(MONGO_COLLECTIONS.stories).countDocuments({
+      authorId: session.userId,
+      createdAt: { $gt: new Date(Date.now() - 3600000).toISOString() },
+    });
+    if (recent >= 20) return fail("Story limit reached. Try again later.", 429);
 
-  const input = await readPostInput(request);
-  if (input instanceof Response) return input;
-  const { body, media } = input;
-  const text = typeof body?.text === "string" ? body.text.trim().slice(0, 300) : "";
-  const mediaUrl = typeof body?.mediaUrl === "string" && /^https?:\/\//i.test(body.mediaUrl.trim())
-    ? body.mediaUrl.trim()
-    : "";
-  if ((!text && !mediaUrl && !media) || spam(text)) {
-    return NextResponse.json({ ok: false, error: "Add text or an image URL." }, { status: 400 });
-  }
-
-  const db = await getMongoDb();
-  if (!db) return storageUnavailableResponse("The story was not saved.");
-
-  const recent = await db.collection(MONGO_COLLECTIONS.stories).countDocuments({
-    authorId: session.userId,
-    createdAt: { $gt: new Date(Date.now() - 3600000).toISOString() },
-  });
-  if (recent >= 20) return fail("Story limit reached. Try again later.", 429);
-
-  const now = new Date();
-  const initials = session.displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
-  const doc: Record<string, unknown> = {
-    id: randomUUID(),
-    authorId: session.userId,
-    authorName: session.displayName,
-    authorInitials: initials,
-    createdAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + STORY_TTL_MS).toISOString(),
-    viewers: [],
-  };
-  if (text) doc.text = text;
-  if (mediaUrl) doc.mediaUrl = mediaUrl;
-  if (media) {
-    doc.media = media;
-    doc.video = media.mime.startsWith("video/");
-    doc.mediaUrl = `/api/files/story/${doc.id}`;
-  }
-
-  try {
+    const now = new Date();
+    const initials = session.displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
+    const doc: Record<string, unknown> = {
+      ...extras,
+      id: randomUUID(),
+      authorId: session.userId,
+      authorName: session.displayName,
+      authorInitials: initials,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + STORY_TTL_MS).toISOString(),
+      viewers: [],
+    };
+    // Older profile highlight renderers only display text and media.
+    if (text || (!media && !mediaUrl)) doc.text = text || fallback;
+    if (mediaUrl) doc.mediaUrl = mediaUrl;
+    if (media) {
+      doc.media = media;
+      doc.video = media.mime.startsWith("video/");
+      doc.mediaUrl = `/api/files/story/${doc.id}`;
+    }
     await db.collection(MONGO_COLLECTIONS.stories).insertOne(doc);
-  } catch {
-    return storageUnavailableResponse("The story was not saved.");
-  }
-
-  return NextResponse.json({ ok: true, data: toStory(doc) }, { status: 201 });
+    return NextResponse.json({ ok: true, data: toStory(doc) }, { status: 201 });
+  });
 }
 
 export async function PATCH(request: Request) {

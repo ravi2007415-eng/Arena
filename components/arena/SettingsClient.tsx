@@ -14,6 +14,8 @@ interface Settings {
   notifyLikes: boolean;
   notifyComments: boolean;
   notifyFollows: boolean;
+  notifyMentions: boolean;
+  notifySports: boolean;
 }
 
 const MESSAGE_OPTIONS: { value: MessagePermission; en: string; ta: string }[] = [
@@ -189,7 +191,7 @@ export function SettingsClient() {
     }
   };
 
-  const renderToggle = (key: "notifyLikes" | "notifyComments" | "notifyFollows", label: string) => {
+  const renderToggle = (key: Exclude<keyof Settings, "allowMessages">, label: string) => {
     const value = settings?.[key] ?? true;
     return (
       <div className="flex items-center justify-between gap-3 py-2.5">
@@ -199,7 +201,7 @@ export function SettingsClient() {
           role="switch"
           aria-checked={value}
           aria-label={label}
-          disabled={savingKey === key}
+          disabled={savingKey !== null}
           onClick={() => void updateSetting({ [key]: !value }, key)}
           className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${value ? "bg-action" : "bg-line"} disabled:opacity-60`}
         >
@@ -337,6 +339,8 @@ export function SettingsClient() {
             {renderToggle("notifyLikes", ta ? "லைக்குகள்" : "Likes")}
             {renderToggle("notifyComments", ta ? "கமெண்ட்கள்" : "Comments")}
             {renderToggle("notifyFollows", ta ? "புதிய பின்தொடர்பவர்கள்" : "New followers")}
+            {renderToggle("notifyMentions", ta ? "உங்களைக் குறிப்பிடும் பதிவுகள்" : "Mentions")}
+            {renderToggle("notifySports", ta ? "அணி மற்றும் போட்டி அறிவிப்புகள்" : "Team and match updates")}
           </div>
           <div className="mt-3 border-t border-[var(--border)] pt-3">
             <div className="flex items-center justify-between gap-3">

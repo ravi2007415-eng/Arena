@@ -1,7 +1,33 @@
-import { detectMediaType, MEDIA_LIMIT } from "./post-media";
+import { ALT_LIMIT, detectMediaType, MAX_PHOTOS, MEDIA_LIMIT } from "./post-media";
+import { parseCaptions } from "./captions";
 import sharp from "sharp";
 
-export async function readPostInput(request: Request) {
+type Attachment = { bytes: Buffer; mime: string };
+
+async function readAttachment(file: File, photosOnly: boolean): Promise<Attachment | null> {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const mime = detectMediaType(bytes);
+  if (!mime || file.type !== mime) return null;
+  if (mime.startsWith("image/")) {
+    const image = sharp(bytes, { limitInputPixels: 25000000, failOn: "warning" });
+    if (((await image.metadata()).pages ?? 1) !== 1) return null;
+    await image.resize(32, 32).raw().toBuffer();
+  } else {
+    if (photosOnly) return null;
+    const { Input, MP4, WEBM, BufferSource, EncodedPacketSink } = await import("mediabunny");
+    const input = new Input({ formats: [mime === "video/mp4" ? MP4 : WEBM], source: new BufferSource(bytes) });
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.getCodec()) || !(await new EncodedPacketSink(track).getFirstPacket())) return null;
+      const pixels = await track.getDisplayWidth() * await track.getDisplayHeight();
+      if (!(pixels > 0 && pixels <= 16777216)) return null;
+    } finally { input.dispose(); }
+  }
+  return { bytes, mime };
+}
+
+// Stories, avatars and messages remain single-file uploads.
+export async function readPostInput(request: Request, { gallery = false } = {}) {
   const type = request.headers.get("content-type") ?? "";
   const multipart = type.startsWith("multipart/form-data;");
   const limit = (multipart ? MEDIA_LIMIT : 0) + 32 * 1024;
@@ -25,37 +51,47 @@ export async function readPostInput(request: Request) {
     }
     const raw = Buffer.concat(chunks);
     let body: Record<string, unknown>;
-    let media: { bytes: Buffer; mime: string } | undefined;
+    let media: (Attachment & { attachments?: Attachment[] }) | undefined;
+    const alts: string[] = [];
     if (multipart) {
       const form = await new Response(raw, { headers: { "Content-Type": type } }).formData();
-      const file = form.get("file");
+      const files = form.getAll("file");
       const post = form.get("post");
-      if (!(file instanceof File) || typeof post !== "string" || form.getAll("file").length !== 1) return invalid();
-      if (file.size > MEDIA_LIMIT || Buffer.byteLength(post) > 32 * 1024) return tooLarge();
-      const bytes = Buffer.from(await file.arrayBuffer());
-      const mime = detectMediaType(bytes);
-      if (!mime || file.type !== mime) return invalid();
-      if (mime.startsWith("image/")) {
-        const image = sharp(bytes, { limitInputPixels: 25000000, failOn: "warning" });
-        if (((await image.metadata()).pages ?? 1) !== 1) return invalid();
-        await image.resize(32, 32).raw().toBuffer();
-      } else {
-        const { Input, MP4, WEBM, BufferSource, EncodedPacketSink } = await import("mediabunny");
-        const input = new Input({ formats: [mime === "video/mp4" ? MP4 : WEBM], source: new BufferSource(bytes) });
-        try {
-          const track = await input.getPrimaryVideoTrack();
-          if (!track || !(await track.getCodec()) || !(await new EncodedPacketSink(track).getFirstPacket())) return invalid();
-          const pixels = await track.getDisplayWidth() * await track.getDisplayHeight();
-          if (!(pixels > 0 && pixels <= 16777216)) return invalid();
-        } finally { input.dispose(); }
-      }
-      media = { bytes, mime };
+      if (typeof post !== "string" || form.getAll("post").length !== 1 || !files.length ||
+          files.length > (gallery ? MAX_PHOTOS : 1) || !files.every(file => file instanceof File)) return invalid();
+      if (files.reduce((sum, file) => sum + file.size, 0) > MEDIA_LIMIT || Buffer.byteLength(post) > 32 * 1024) return tooLarge();
       body = JSON.parse(post);
+      if (gallery && body?.alts !== undefined) {
+        if (!Array.isArray(body.alts) || body.alts.length !== files.length) return invalid();
+        for (const alt of body.alts) {
+          if (typeof alt !== "string" || alt.length > ALT_LIMIT) return invalid();
+          alts.push(alt.trim());
+        }
+      }
+      // Decode sequentially to bound peak memory. All bytes live under the
+      // existing excluded `media` field, including subsequent slides.
+      const items: Attachment[] = [];
+      for (const file of files) {
+        const item = await readAttachment(file, files.length > 1);
+        if (!item) return invalid();
+        items.push(item);
+      }
+      media = items.length === 1 ? items[0] : { ...items[0], attachments: items.slice(1) };
     } else {
       body = JSON.parse(raw.toString());
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) return invalid();
-    return { body, media };
+    if (gallery && body.alt !== undefined) {
+      if (typeof body.alt !== "string" || body.alt.length > ALT_LIMIT) return invalid();
+      if (!alts.length) alts.push(body.alt.trim());
+    }
+    if (gallery && body.subtitles !== undefined &&
+        (!media?.mime.startsWith("video/") || typeof body.subtitles !== "string" ||
+         body.subtitles.length > 4000 || !parseCaptions(body.subtitles))) return invalid();
+    if (gallery && body.coverTime !== undefined &&
+        (!media?.mime.startsWith("video/") || typeof body.coverTime !== "number" ||
+         !Number.isFinite(body.coverTime) || body.coverTime < 0 || body.coverTime > 86400)) return invalid();
+    return { body, media, alts };
   } catch {
     return invalid();
   }

@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   BadgeCheck,
   Bookmark,
   CalendarDays,
   Heart,
   MapPin,
-  Maximize, Volume2, VolumeX,
   MessageCircle,
   MoreHorizontal,
   Send,
@@ -20,6 +20,16 @@ import { useArena } from "../ArenaProvider";
 import { SportGlyph } from "./SportGraphics";
 import { Avatar, SendPost } from "./People";
 import { useAction, write } from "./community-client";
+import { Sheet } from "./Sheet";
+
+const VideoPlayer = dynamic(() => import("./VideoPlayer").then(m => m.VideoPlayer));
+const Gallery = dynamic(() => import("./Gallery").then(m => m.Gallery));
+
+function LinkedText({ text, locale }: { text: string; locale: string }) {
+  return text.split(/((?<![\p{L}\p{M}\d_])(?:#[\p{L}\p{M}\d_]+|@[a-zA-Z0-9_]{3,24}\b))/gu)
+    .map((part, index) => index % 2 ? <Link key={index} prefetch={false} className="font-medium text-link hover:underline"
+      href={part.startsWith("@") ? `/${locale}/u/${part}` : `/${locale}/explore?q=${encodeURIComponent(part)}`}>{part}</Link> : part);
+}
 
 export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?: boolean }) {
   const {
@@ -46,16 +56,12 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
   const [commentText, setCommentText] = useState("");
   const [reply, setReply] = useState("");
   const [editing, setEditing] = useState("");
-  const [muted, setMuted] = useState(reel);
-  const [views, setViews] = useState(post.views ?? 0);
-  const [near, setNear] = useState(false);
-  const counted = useRef(false);
   const { run, busy, ta } = useAction();
   const [heartVisible, setHeartVisible] = useState(false);
   const lastTapAt = useRef(0);
   const heartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const [videoError, setVideoError] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const commentInput = useRef<HTMLInputElement>(null);
   const [photoError, setPhotoError] = useState(false);
   const hasPhoto = post.mediaUrl && !photoError;
   const detailUrl = `/${locale}/post/${encodeURIComponent(post.id)}`;
@@ -79,41 +85,25 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
     : `${window.location.origin}${detailUrl}`;
 
   useEffect(() => {
-    const el = video.current;
-    if (!el) return;
-    let inView = false;
-    const update = () => {
-      if (!inView || document.hidden || commentsOpen || shareOpen) el.pause();
-      else if (reel && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        void el.play().catch(() => {});
-      }
+    if (!menuOpen) return;
+    const clickAway = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setNear(true);
-      inView = entry.intersectionRatio >= .6;
-      update();
-    }, { threshold: [0,.6] });
-    observer.observe(el);
-    document.addEventListener("visibilitychange", update);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", update);
-      el.pause();
-    };
-  }, [reel, commentsOpen, shareOpen]);
-
-  useEffect(() => {
-    if (!commentsOpen && !shareOpen && !menuOpen) return;
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setCommentsOpen(false);
-        setShareOpen(false);
+        menu.current?.querySelector("button")?.focus();
         setMenuOpen(false);
       }
     };
+    document.addEventListener("pointerdown", clickAway);
+    document.addEventListener("focusin", clickAway);
     window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [commentsOpen, shareOpen, menuOpen]);
+    return () => {
+      window.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", clickAway);
+      document.removeEventListener("focusin", clickAway);
+    };
+  }, [menuOpen]);
 
   useEffect(() => () => {
     if (heartTimer.current) clearTimeout(heartTimer.current);
@@ -162,7 +152,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
   };
 
   return (
-    <article id={`post-${post.id}`} className={`min-w-0 bg-background ${reel ? "flex h-full snap-start snap-always flex-col" : ""}`}>
+    <article id={`post-${post.id}`} className={`min-w-0 bg-background ${reel ? "arena-reel relative isolate h-full snap-start snap-always bg-black text-white sm:rounded-2xl" : ""}`}>
       <header className="flex min-h-[64px] items-center gap-2.5 px-3 py-2 sm:px-0">
         <Avatar person={{ id: post.authorId, displayName: pickLocalized(post.authorName,locale), avatarUrl: post.authorAvatar }}/>
         <div className="min-w-0 flex-1">
@@ -188,7 +178,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
             {following ? t("social.followingOrganizer") : t("social.followOrganizer")}
           </button>
         )}
-        <div className="relative">
+        <div className="relative" ref={menu}>
           <button
             type="button"
             aria-label={t("social.morePostActions")}
@@ -199,8 +189,13 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
             <MoreHorizontal className="h-5 w-5" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-11 z-30 w-44 border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
+            <div className="absolute right-0 top-11 z-30 w-48 rounded-xl border border-line bg-[var(--surface)] p-1 text-foreground shadow-lg">
               {post.authorId === currentUser?.id && <Link href={detailUrl} className="block p-3 text-sm">{ta?"பதிவை நிர்வகி":"Manage post"}</Link>}
+              {published && currentUser && currentUser.id !== post.authorId && !location.pathname.includes("/post/") &&
+                <button className="min-h-11 w-full px-3 text-left text-sm" onClick={()=>{
+                  setMenuOpen(false);
+                  window.dispatchEvent(new CustomEvent("arena:hide-post", { detail:post.id }));
+                }}>{ta?"விருப்பமில்லை":"Not interested"}</button>}
               <button
                 type="button"
                 className="min-h-11 w-full px-3 text-left text-sm text-danger"
@@ -221,32 +216,15 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
         </div>
       </header>
 
-      {post.mediaKind === "video" ? (
-        <div className={`relative overflow-hidden bg-black sm:rounded-lg ${reel ? "min-h-0 flex-1" : "aspect-[4/5]"}`}>
-          <video ref={video} src={near ? post.mediaUrl : undefined} className="absolute inset-0 size-full object-contain"
-            aria-label={title} playsInline controls loop={reel} muted={muted} preload="metadata"
-            onCanPlay={e=>{ if(reel && !document.hidden && !commentsOpen && !shareOpen && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-              const el = e.currentTarget, box=el.getBoundingClientRect();
-              if (box.top >= 0 && box.bottom <= innerHeight) void el.play().catch(()=>undefined);
-            }}}
-            onVolumeChange={e=>setMuted(e.currentTarget.muted)}
-            onTimeUpdate={e=>{
-              if (!published || !currentUser || counted.current || e.currentTarget.currentTime < .5) return;
-              counted.current = true;
-              void write<{views:number}>(`/api/posts/${post.id}`,{}).then(r=>setViews(r.views)).catch(()=>undefined);
-            }} onError={() => setVideoError(true)} />
-          {reel && <div className="absolute inset-x-2 top-2 flex items-center gap-2 text-white">
-            <span className="mr-auto rounded-full bg-black/55 px-3 py-1 text-xs">{views} {ta?"பார்வைகள்":"views"}</span>
-            <button aria-label={muted?(ta?"ஒலியை இயக்கு":"Unmute"):(ta?"ஒலியை நிறுத்து":"Mute")} className="grid size-11 place-items-center rounded-full bg-black/55" onClick={()=>setMuted(!muted)}>{muted?<VolumeX/>:<Volume2/>}</button>
-            <button className="grid size-11 place-items-center rounded-full bg-black/55" aria-label={ta?"முழுத்திரை":"Full screen"} onClick={()=>{
-              const el = video.current as (HTMLVideoElement & {webkitEnterFullscreen?:()=>void}) | null;
-              if (el?.requestFullscreen) void el.requestFullscreen().catch(()=>el.webkitEnterFullscreen?.());
-              else el?.webkitEnterFullscreen?.();
-            }}><Maximize/></button>
-          </div>}
-          {videoError && <p role="alert" className="absolute inset-0 grid place-items-center bg-black px-4 text-center text-white">
-            {locale === "ta" ? "வீடியோவை இயக்க முடியவில்லை." : "This video could not be played."}
-          </p>}
+      {(post.gallery?.length ?? 0) > 1 && !reel ? (
+        <div className="relative" onPointerUp={event=>{if((event.target as Element).tagName==="IMG") handlePosterPointerUp();}}>
+          <Gallery post={post}/>
+          {heartVisible && <Heart aria-hidden className="arena-like-burst pointer-events-none absolute left-1/2 top-1/2 size-20 -translate-x-1/2 -translate-y-1/2 fill-white text-white"/>}
+        </div>
+      ) : post.mediaKind === "video" ? (
+        <div className={`relative overflow-hidden bg-black sm:rounded-2xl ${reel ? "h-full" : "aspect-[4/5]"}`}>
+          <VideoPlayer post={post} reel={reel} covered={commentsOpen || shareOpen || menuOpen} like={showLikeHeart}/>
+          {heartVisible && <Heart aria-hidden className="arena-like-burst pointer-events-none absolute left-1/2 top-1/2 size-20 -translate-x-1/2 -translate-y-1/2 fill-white text-white"/>}
         </div>
       ) : <button
         type="button"
@@ -265,7 +243,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={post.mediaUrl}
-            alt={title}
+            alt={post.alt || title}
             onError={() => setPhotoError(true)}
             className="max-h-[min(80dvh,720px)] w-full object-contain"
             loading="lazy"
@@ -319,7 +297,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
         )}
       </button>}
 
-      <div className="px-3 pt-1 pb-4 sm:px-0">
+      <div className="post-meta px-3 pt-1 pb-4 sm:px-0">
         {published ? <div className="-mx-2 flex min-h-12 items-center">
           <button
             type="button"
@@ -370,9 +348,9 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
         {published && !reel && post.type==="match" && <Link className="mt-1 inline-flex min-h-10 items-center text-sm font-bold text-link" href={`${detailUrl}#match`}>
           {post.result ? `${post.result.home} ${post.result.a} – ${post.result.b} ${post.result.away}` : post.tournament ? (ta?"தொடர் போட்டிப் பதிவு":"Tournament registration") : (ta?"போட்டி விவரங்கள் மற்றும் பதிவு":"Match details & registration")} →
         </Link>}
-        {!reel && caption !== title && <div className="mt-1 text-sm leading-relaxed wrap-anywhere">
+        {caption !== title && <div className={`mt-1 text-sm leading-relaxed wrap-anywhere ${reel ? "max-h-[14dvh] overflow-y-auto" : ""}`}>
           <span className="mr-1.5 font-semibold">{pickLocalized(post.authorName, locale)}</span>
-          <span>{captionOpen || caption.length <= 120 ? caption : `${caption.slice(0, 120).trimEnd()}…`}</span>
+          <LinkedText locale={locale} text={captionOpen || caption.length <= 120 ? caption : `${caption.slice(0, 120).trimEnd()}…`}/>
           {caption.length > 120 && (
             <button
               type="button"
@@ -414,13 +392,10 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
       </div>
 
       {commentsOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[#17191B]/65" onMouseDown={() => setCommentsOpen(false)}>
+        <Sheet title={t("social.comments")} close={()=>setCommentsOpen(false)}>
           <section
-            role="dialog"
-            aria-modal="true"
             aria-labelledby={`comments-title-${post.id}`}
-            onMouseDown={(event) => event.stopPropagation()}
-            className="max-h-[82dvh] w-full max-w-[470px] border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
+            className="flex max-h-[88dvh] w-full flex-col px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]"
           >
             <div className="mx-auto mb-3 h-1 w-10 bg-[var(--border)]" />
             <div className="flex items-center justify-between">
@@ -438,11 +413,11 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
                   <div className="min-w-0 flex-1 wrap-anywhere pt-1 leading-relaxed">
                     {comment.parentId && <p className="border-l-2 border-line pl-2 text-xs text-muted">↳ {pickLocalized(comments.find(c=>c.id===comment.parentId)?.content,locale).slice(0,60) || (ta?"பதில்":"Reply")}</p>}
                     <span className="mr-1.5 font-semibold">{pickLocalized(comment.authorName, locale)}</span>
-                    {pickLocalized(comment.content, locale)}
+                    <LinkedText locale={locale} text={pickLocalized(comment.content, locale)}/>
                     {currentUser && <div className="arena-row text-xs font-bold text-muted">
                       <button disabled={busy} className="min-h-10" aria-pressed={!!comment.liked} onClick={()=>commentAction({id:comment.id,liked:!comment.liked})}>{comment.liked?"♥":"♡"} {comment.likes??0}</button>
-                      <button className="min-h-10" onClick={()=>{setReply(comment.id);setEditing("");setCommentText("");}}>{ta?"பதில்":"Reply"}</button>
-                      {comment.authorId===currentUser.id && <button className="min-h-10" onClick={()=>{setEditing(comment.id);setReply("");setCommentText(pickLocalized(comment.content,locale));}}>{ta?"திருத்து":"Edit"}</button>}
+                      <button className="min-h-10" onClick={()=>{setReply(comment.id);setEditing("");setCommentText("");commentInput.current?.focus();}}>{ta?"பதில்":"Reply"}</button>
+                      {comment.authorId===currentUser.id && <button className="min-h-10" onClick={()=>{setEditing(comment.id);setReply("");setCommentText(pickLocalized(comment.content,locale));commentInput.current?.focus();}}>{ta?"திருத்து":"Edit"}</button>}
                       {[post.authorId,comment.authorId].includes(currentUser.id) && <button className="min-h-10 text-danger" disabled={busy} onClick={()=>commentAction({action:"delete",id:comment.id})}>{ta?"நீக்கு":"Delete"}</button>}
                     </div>}
                   </div>
@@ -451,8 +426,9 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
               {comments.length === 0 && <p className="py-8 text-center text-sm text-[var(--muted)]">{t("social.noCommentsYet")}</p>}
             </div>
             {(reply || editing) && <button className="text-sm text-link" onClick={()=>{setEditing("");setReply("");setCommentText("");}}>{editing?(ta?"திருத்தம்":"Editing"):(ta?"பதில்":"Replying")} ×</button>}
-            <form onSubmit={handleCommentSubmit} className="mt-2 flex items-center gap-2 border-t border-[var(--border)] pt-3">
+            {currentUser ? <form onSubmit={handleCommentSubmit} className="mt-2 flex items-center gap-2 border-t border-[var(--border)] pt-3">
                 <input
+                  ref={commentInput}
                   maxLength={500}
                   value={commentText}
                 onChange={(event) => setCommentText(event.target.value)}
@@ -463,18 +439,15 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
               <button type="submit" disabled={busy || commentText.trim().length < 2} className="inline-flex h-11 min-w-11 items-center justify-center rounded-full bg-action px-4 text-sm font-semibold text-white disabled:opacity-45">
                 {t("social.postComment")}
               </button>
-            </form>
+            </form> : <Link className="arena-btn" href={`/${locale}/profile?next=${detailUrl}`} onClick={()=>setCommentsOpen(false)}>{ta?"கருத்திட உள்நுழையவும்":"Sign in to comment"}</Link>}
           </section>
-        </div>
+        </Sheet>
       )}
 
       {shareOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[#17191B]/65" onMouseDown={() => setShareOpen(false)}>
+        <Sheet title={t("common.share")} close={()=>setShareOpen(false)}>
           <section
-            role="dialog"
-            aria-modal="true"
             aria-labelledby={`share-title-${post.id}`}
-            onMouseDown={(event) => event.stopPropagation()}
             className="w-full max-w-[470px] border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3"
           >
             <div className="mx-auto mb-3 h-1 w-10 bg-[var(--border)]" />
@@ -502,7 +475,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
               </button>
             </div>
           </section>
-        </div>
+        </Sheet>
       )}
     </article>
   );

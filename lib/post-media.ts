@@ -1,5 +1,15 @@
 export const MEDIA_LIMIT = 4 * 1024 * 1024;
+export const MAX_PHOTOS = 6;
+export const ALT_LIMIT = 300;
 export const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"];
+
+export function attachmentIndex(params: URLSearchParams) {
+  const values = params.getAll("index");
+  if (!values.length) return 0;
+  if (values.length !== 1 || !/^(0|[1-9]\d*)$/.test(values[0])) return null;
+  const index = Number(values[0]);
+  return index < MAX_PHOTOS ? index : null;
+}
 
 export function detectMediaType(data: Uint8Array) {
   if (data.length < 16) return null;

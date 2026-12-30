@@ -4,7 +4,7 @@ import { MONGO_COLLECTIONS } from "./mongodb";
 import { normalizeSettings } from "./settings";
 import { sendPush } from "./push";
 
-export type NotificationType = "like" | "comment" | "follow";
+export type NotificationType = "like" | "comment" | "follow" | "mention" | "registration" | "team" | "result" | "live";
 
 export interface NotificationInput {
   userId: string;
@@ -29,7 +29,8 @@ export async function createNotification(db: Db, input: NotificationInput): Prom
         ? settings.notifyLikes
         : input.type === "comment"
           ? settings.notifyComments
-          : settings.notifyFollows;
+          : input.type === "follow" ? settings.notifyFollows
+          : input.type === "mention" ? settings.notifyMentions : settings.notifySports;
     if (!allowed) return;
 
     await db.collection(MONGO_COLLECTIONS.notifications).insertOne({

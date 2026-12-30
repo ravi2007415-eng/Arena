@@ -49,6 +49,11 @@ export interface PostComment extends PostReply {
 }
 
 export interface FeedPost {
+  gallery?: { url: string; kind: "image" | "video"; alt?: string }[];
+  alt?: string;
+  publishAt?: string;
+  subtitles?: string;
+  coverTime?: number;
   authorAvatar?: string;
   archived?: boolean;
   tournament?: boolean;

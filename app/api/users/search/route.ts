@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { audience, person } from "@/lib/community";
+import { ObjectId, type Document } from "mongodb";
+import { audience, fail, person, personFields } from "@/lib/community";
+import { escapeSearch, sportAffinity } from "@/lib/discovery";
+import { discoverer, hiddenPosts, preferences, profileSports, published } from "@/lib/discovery-db";
+import { DISTRICTS } from "@/lib/districts";
+import { SPORT_IDS } from "@/lib/sport-themes";
+import tamil from "@/locales/ta/sports.json";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -19,8 +25,16 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const query = (url.searchParams.get("q") ?? "").trim().slice(0, 60);
-  if (query.length < 2) {
+  const params = url.searchParams;
+  const query = (params.get("q") ?? "").trim().slice(0, 64);
+  const suggested = params.get("suggested") === "1";
+  const sportId = params.get("sport");
+  const sport = SPORT_IDS.find(id => id === sportId);
+  const districtId = params.get("districtId");
+  const cursor = params.get("cursor");
+  if ((sportId && !sport) || (districtId && !DISTRICTS.some(d => d.id === districtId)) ||
+      (cursor && (!ObjectId.isValid(cursor) || suggested))) return fail("Invalid search filter.");
+  if ((!query && !suggested && !sport && !districtId) || (query && (query.length < 2 || !query.replace(/^@/, "").trim()))) {
     return NextResponse.json({ ok: true, data: [] });
   }
 
@@ -28,25 +42,53 @@ export async function GET(request: Request) {
   if (!db) return storageUnavailableResponse("People search is temporarily unavailable.");
 
   try {
-    const escaped = query.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const access = await audience(db, session.userId);
-    const match = { $regex: escaped, $options: "i" };
-    const docs = await db
-      .collection(MONGO_COLLECTIONS.profiles)
-      .find(
-        { id: { $nin: [session.userId, ...access.blocked] }, $or: [{ displayName: match }, { username: match }] },
-        { limit: 20, projection: { id: 1, displayName: 1, username: 1, avatarUrl: 1, verified: 1, role: 1 } }
-      )
-      .toArray();
+    const userId = session.userId;
+    const [access, profile] = await Promise.all([
+      audience(db, userId), suggested || districtId || sport ? discoverer(db, userId) : null,
+    ]);
+    const excluded = suggested ? [...access.hidden, ...access.noContact, ...access.following]
+      : sport || districtId ? access.hidden : access.blocked;
+    const filter: Document = {
+      id: { $nin: [userId, ...excluded] }, suspended: { $ne: true }, deleting: { $ne: true },
+    };
+    if (cursor) filter._id = { $lt: new ObjectId(cursor) };
+    if (query) {
+      const match = { $regex: escapeSearch(query.replace(/^@/, "")), $options: "i" };
+      filter.$or = [{ displayName: match }, { username: match }];
+    }
+    // District means recent public activity there, never inferred residence or private settings.
+    if (districtId || sport) {
+      const activity = await db.collection("posts").find({
+        ...published, ...hiddenPosts(profile), authorId: { $nin: [userId, ...excluded] },
+        ...(sport ? { sport } : {}), ...(districtId ? { districtId } : {}),
+        type: { $in: ["match", "photo", "reel"] },
+      }, { projection: { authorId: 1 }, sort: { createdAt: -1, _id: -1 }, limit: 300 }).toArray();
+      const options: Document[] = [{ id: { $in: activity.map(post => post.authorId) } }];
+      if (sport && !districtId) options.push({ sports: { $regex: `${sport}|${tamil[sport]}`, $options: "i" } });
+      filter.$and = [{ $or: options }];
+    }
+    const [docs, model] = await Promise.all([
+      db.collection(MONGO_COLLECTIONS.profiles).find(filter, {
+        limit: suggested ? 80 : 21, sort: { _id: -1 },
+        projection: { ...personFields, role: 1, ...(suggested ? { sports: 1 } : {}) },
+      }).toArray(),
+      suggested ? preferences(db, { userId, profile, access }) : null,
+    ]);
+    if (model) {
+      const score = (doc: Document) => Math.max(0, ...profileSports(doc.sports).map(id => sportAffinity(model, id))) +
+        Math.min(30, 10 * (model.authorActivity.get(doc.id) ?? 0)) + (doc.role === "player" ? 5 : 0) + (doc.sports ? 2 : 0);
+      docs.sort((a, b) => score(b) - score(a));
+    }
 
     return NextResponse.json({
       ok: true,
-      data: docs.map((doc) => {
+      cursor: !suggested && docs.length > 20 ? String(docs[19]._id) : null,
+      data: docs.slice(0, suggested ? 6 : 20).map((doc) => {
         const displayName = String(doc.displayName ?? "Arena user");
         const initials = displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
         return { ...person(doc), initials, role: String(doc.role ?? "viewer") };
       }),
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return storageUnavailableResponse("People search is temporarily unavailable.");
   }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Check, CircleUserRound, Clapperboard, Compass, Heart, House, Languages,
-  Menu, Moon, RefreshCw, Send, Settings, ShieldCheck, SquarePlus, Sun, Trophy, X,
+  LifeBuoy, Menu, Moon, RefreshCw, Send, Settings, ShieldCheck, SquarePlus, Sun, Trophy, X,
 } from "lucide-react";
 import { localizePath, stripLocalePrefix } from "@/lib/i18n";
 import { canAccessAdmin } from "@/lib/rbac";
@@ -68,7 +68,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     void load();
     const timer = setInterval(() => void load(), 20000);
-    const onActivity = () => void load();
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    const onActivity = () => {
+      clearTimeout(scheduled);
+      scheduled = setTimeout(load, 180);
+    };
     const onVisible = () => {
       if (!document.hidden) void load();
     };
@@ -78,6 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => {
       active = false;
       clearInterval(timer);
+      clearTimeout(scheduled);
       window.removeEventListener("arena:activity", onActivity);
       window.removeEventListener("online", onActivity);
       document.removeEventListener("visibilitychange", onVisible);
@@ -87,11 +92,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Pull-to-refresh on touch devices. Only engages at the very top of the page.
   useEffect(() => {
     const node = mainRef.current;
-    if (!node || !("ontouchstart" in window)) return;
+    if (!node || !("ontouchstart" in window) || path === "/reels" || path === "/messages") return;
     let startY: number | null = null;
     let distance = 0;
     const onStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || window.scrollY > 0 || refreshing) {
+      distance = 0;
+      if (event.touches.length !== 1 || window.scrollY > 0 || refreshing ||
+          (event.target instanceof Element && event.target.closest("dialog, [role=dialog], input, textarea, video, .overflow-y-auto"))) {
         startY = null;
         return;
       }
@@ -134,7 +141,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       node.removeEventListener("touchend", finish);
       node.removeEventListener("touchcancel", finish);
     };
-  }, [refreshing, router]);
+  }, [refreshing, router, path]);
 
   const triggerRefresh = () => {
     if (refreshing) return;
@@ -149,6 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     home: ["/", t("navigation.home"), House],
     explore: ["/explore", t("navigation.explore"), Compass],
     reels: ["/reels", t("navigation.reels"), Clapperboard],
+    sports: ["/sports", locale === "ta" ? "விளையாட்டு மையம்" : "Sports hub", Trophy],
     messages: ["/messages", t("navigation.messages"), Send],
     notifications: ["/notifications", t("navigation.notifications"), Heart],
     create: ["/post", t("navigation.createPost"), SquarePlus],
@@ -172,6 +180,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     ) : null;
     return (
       <Link key={key} href={localizePath(route, locale)} aria-label={count ? `${label} (${count})` : label}
+        onClick={event=>{
+          if (!active || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || location.search) return;
+          event.preventDefault();
+          if (key==="reels") mainRef.current?.querySelector("[data-reels]")?.scrollTo({top:0});
+          else window.scrollTo({top:0});
+        }}
         aria-current={active ? "page" : undefined}
         className={compact ? "flex size-11 items-center justify-center justify-self-center" : "nav-item"}>
         <span className="relative inline-flex items-center justify-center">
@@ -205,6 +219,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
   return (
     <div className="min-h-dvh">
+      <a href="#arena-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-action focus:p-3 focus:text-white">
+        {locale==="ta"?"உள்ளடக்கத்திற்குச் செல்":"Skip to content"}
+      </a>
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[240px] flex-col overflow-y-auto border-r border-line bg-background px-4 pt-9 pb-5 lg:flex">
         <div className="mb-9 px-3">{logo}</div>
         <nav className="space-y-1.5" aria-label={t("navigation.menu")}>
@@ -215,10 +232,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-background pr-1 pl-3 lg:hidden">
         {logo}
         <div className="flex items-center">
-          {toggle(true)}{nav("notifications", true)}{nav("messages", true)}{more(true)}
+          {nav("sports", true)}{nav("notifications", true)}{nav("messages", true)}{more(true)}
         </div>
       </header>
-      <main ref={mainRef} className="pb-[calc(env(safe-area-inset-bottom)+3.5rem)] lg:ml-[240px] lg:pb-0">
+      <main id="arena-main" tabIndex={-1} ref={mainRef} className="pb-[calc(env(safe-area-inset-bottom)+3.5rem)] lg:ml-[240px] lg:pb-0">
         {isOffline && <div role="status" className="bg-soft p-2 text-center text-xs">{t("common.offlineNotice")}</div>}
         {(pull > 4 || refreshing) && (
           <div
@@ -244,7 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {locale === "ta" ? "புதுப்பி" : "Refresh"}
         </button>
-        <div className={`mx-auto w-full ${path === "/" ? "max-w-[900px]" : path === "/explore" || path === "/profile" ? "max-w-[680px]" : "max-w-[470px]"}`}>
+        <div className={`mx-auto w-full ${path === "/" ? "max-w-[900px]" : path === "/messages" ? "max-w-[960px]" : ["/explore","/sports","/profile","/admin"].includes(path) ? "max-w-[680px]" : "max-w-[470px]"}`}>
           {children}
         </div>
       </main>
@@ -261,6 +278,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <Link className="nav-item" href={`/${locale}/sports`} onClick={() => dialog.current?.close()}><Trophy />{locale === "ta" ? "விளையாட்டு மையம்" : "Sports hub"}</Link>
           <Link className="nav-item" href={`/${locale}/settings`} onClick={() => dialog.current?.close()}><Settings />{t("navigation.settings")}</Link>
+          <Link className="nav-item" href="/contact" onClick={() => dialog.current?.close()}><LifeBuoy />{locale==="ta"?"உதவி மையம்":"Contact support"}</Link>
           {canAccessAdmin(currentUser?.role) && (
             <Link className="nav-item" href={`/${locale}/admin`} onClick={() => dialog.current?.close()}><ShieldCheck />{locale === "ta" ? "நிர்வாகம்" : "Admin"}</Link>
           )}

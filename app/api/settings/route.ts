@@ -61,7 +61,7 @@ export async function PATCH(request: Request) {
     }
     updates["settings.allowMessages"] = body.allowMessages;
   }
-  for (const key of ["notifyLikes", "notifyComments", "notifyFollows"] as const) {
+  for (const key of ["notifyLikes", "notifyComments", "notifyFollows", "notifyMentions", "notifySports"] as const) {
     if (body[key] !== undefined) {
       if (typeof body[key] !== "boolean") {
         return NextResponse.json({ ok: false, error: "Invalid notification setting." }, { status: 400 });

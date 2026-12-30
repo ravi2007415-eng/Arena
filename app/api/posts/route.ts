@@ -9,7 +9,9 @@ import { readPostInput } from "@/lib/post-input";
 import { SPORT_IDS } from "@/lib/sport-themes";
 import { DISTRICTS } from "@/lib/districts";
 import { audience, fail, spam, text } from "@/lib/community";
-import { ObjectId } from "mongodb";
+import { createNotification } from "@/lib/notifications";
+import { decodeRanked, position } from "@/lib/discovery";
+import { discoverer, hiddenPosts, latestPage, personalizedPage, published, recentTrends, searchConditions } from "@/lib/discovery-db";
 
 export async function GET(request: Request) {
   const db = await getMongoDb();
@@ -18,13 +20,16 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const authorId = url.searchParams.get("authorId")?.trim() ?? "";
   const type = url.searchParams.get("type");
-  const filter: Record<string, unknown> = { approved: true, isDraft: { $ne: true }, archived: { $ne: true } };
+  const filter: Record<string, unknown> = { ...published };
   filter.type = type === "feed" || type === "reels" ? { $in: ["match", "photo", "reel"] } : "match";
   if (type === "reels") filter.mediaKind = "video";
   if (url.searchParams.get("matches")==="1") filter.type = "match";
   try {
     const session = await getSessionUser(request);
-    const access = await audience(db, session?.userId);
+    const discovery = !authorId && (type === "feed" || type === "reels");
+    const userId = session?.userId;
+    const [access, profile] = await Promise.all([audience(db, userId), discovery ? discoverer(db, userId) : null]);
+    Object.assign(filter, hiddenPosts(profile));
     const param = (key: string) => url.searchParams.get(key);
     const limit = Math.max(1, Math.min(100, Number.parseInt(param("limit") ?? "") || (authorId || !type ? 100 : 18)));
     filter.authorId = { $nin: access.hidden };
@@ -38,24 +43,21 @@ export async function GET(request: Request) {
     } else if (param("following") === "1") filter.authorId = { $in: access.following, $nin: access.hidden };
     for (const field of ["sport", "districtId"]) if (param(field)) filter[field] = param(field);
     const q = text(param("q"), 64);
-    if (q) {
-      const regex = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
-      filter.$or = ["title.en","title.ta","content.en","content.ta","authorName.en","districtId","sport","venue"]
-        .map(key => ({ [key]: regex }));
-    }
-    const cursor = param("cursor");
-    if (cursor) {
-      const [date, id] = cursor.split("|");
-      if (!ObjectId.isValid(id) || !Number.isFinite(Date.parse(date))) return fail("Invalid cursor.");
-      filter.$and = [{ $or: [{ createdAt: { $lt: date } }, { createdAt: date, _id: { $lt: new ObjectId(id) } }] }];
-    }
-    const documents = await db
-      .collection(MONGO_COLLECTIONS.posts)
-      .find(filter, { projection: { media: 0 }, sort: { createdAt: -1, _id: -1 }, limit: limit + 1 })
-      .toArray();
-    const extra = documents.length > limit;
-    if (extra) documents.pop();
-    const end = documents.at(-1);
+    const tag = (param("tag")?.trim() || (q.startsWith("#") ? q : "")).replace(/^#/, "");
+    if (tag && !/^[\p{L}\p{M}\p{N}_]{1,63}$/u.test(tag)) return fail("Invalid tag.");
+    Object.assign(filter, searchConditions(q, tag, param("tagged") === "1" || q === "#"));
+    const ranked = discovery && type === "feed" && param("rank") === "forYou" &&
+      param("following") !== "1" && param("matches") !== "1";
+    const token = param("cursor");
+    const rankedCursor = token && ranked ? decodeRanked(token) : null;
+    const parts = token && !ranked ? token.split("|") : [];
+    const older = parts.length === 2 ? position(parts[0], parts[1]) : null;
+    if (token && !rankedCursor && !older) return fail("Invalid cursor.");
+    const [{ documents, cursor }, trending] = await Promise.all([
+      ranked ? personalizedPage(db, filter, limit, { userId, access, profile }, rankedCursor)
+        : latestPage(db, filter, limit, older),
+      discovery && !token && param("discover") === "1" ? recentTrends(db, filter) : undefined,
+    ]);
     const profiles = await db.collection("profiles").find({ id: { $in: documents.map(p => p.authorId) } },
       { projection: { id: 1, avatarUrl: 1, verified: 1, displayName: 1 } }).toArray();
     const authors = new Map(profiles.map(p => [p.id, p]));
@@ -65,7 +67,7 @@ export async function GET(request: Request) {
       authorVerified: authors.get(doc.authorId)?.verified === true,
       id: String(doc.id ?? doc._id ?? ""),
     })) as unknown as FeedPost[];
-    return NextResponse.json({ ok: true, data, cursor: extra && end ? `${end.createdAt}|${end._id}` : null });
+    return NextResponse.json({ ok: true, data, cursor, trending }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return storageUnavailableResponse("Match notices are temporarily unavailable. No data was changed.");
   }
@@ -94,9 +96,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const input = await readPostInput(request);
+  const input = await readPostInput(request, { gallery: true });
   if (input instanceof Response) return input;
-  const { body, media } = input;
+  const { body, media, alts } = input;
   const type = body.type ?? "match";
   const mediaKind = media?.mime.startsWith("video/") ? "video" : "image";
   if ((type !== "match" && type !== "photo" && type !== "reel") ||
@@ -131,11 +133,14 @@ export async function POST(request: Request) {
 
   const draft = body.draft === true;
   const isAdmin = canAccessAdmin(session.role) && !draft;
-  if (spam(`${body.titleEn} ${body.contentEn ?? ""} ${body.contentTa ?? ""}`)) return fail("Repeated text or too many links.");
+  if (spam([body.titleEn, body.titleTa, body.contentEn, body.contentTa, body.subtitles, ...alts].join(" "))) {
+    return fail("Repeated text or too many links.");
+  }
   if (await db.collection("posts").countDocuments({ authorId: session.userId, createdAt: { $gt: new Date(Date.now()-60000).toISOString() } }) >= 10)
     return fail("Please wait before posting again.", 429);
   const title = body.titleEn.trim();
   const id = randomUUID();
+  const mediaPath = `/api/posts/${id}/media`;
   const caption = typeof body.contentEn === "string" && body.contentEn.trim() ? body.contentEn.trim() : title;
   const created: FeedPost = {
     id,
@@ -159,9 +164,19 @@ export async function POST(request: Request) {
       ta: typeof body.contentTa === "string" && body.contentTa.trim() ? body.contentTa.trim() : caption,
     },
     mediaKind,
-    mediaUrl: media ? `/api/posts/${id}/media` : typeof body.mediaUrl === "string" && /^https?:\/\//i.test(body.mediaUrl.trim())
+    mediaUrl: media ? mediaPath : typeof body.mediaUrl === "string" && /^https?:\/\//i.test(body.mediaUrl.trim())
       ? body.mediaUrl.trim()
       : undefined,
+    ...(alts[0] && { alt: alts[0] }),
+    ...(typeof body.subtitles === "string" && body.subtitles.trim() && { subtitles: body.subtitles.trim() }),
+    ...(typeof body.coverTime === "number" && { coverTime: body.coverTime }),
+    ...(media?.attachments && {
+      gallery: Array.from({ length: media.attachments.length + 1 }, (_, index) => ({
+        url: index ? `${mediaPath}?index=${index}` : mediaPath,
+        kind: "image" as const,
+        ...(alts[index] && { alt: alts[index] }),
+      })),
+    }),
     date: typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : undefined,
     time: typeof body.time === "string" && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined,
     entryFee: typeof body.entryFeeEn === "string" && body.entryFeeEn.trim()
@@ -185,6 +200,20 @@ export async function POST(request: Request) {
       ...(media ? { media } : {}),
       status: draft ? "draft" : isAdmin ? "approved" : "pending",
     });
+    if (!draft) {
+      const handles = Array.from(new Set(Array.from(`${created.content.en}\n${created.content.ta}`.matchAll(
+        /(?:^|\s)@([a-zA-Z0-9_]{3,24})/g), match => match[1].toLowerCase()))).slice(0, 5);
+      if (handles.length) {
+        const people = await db.collection(MONGO_COLLECTIONS.profiles)
+          .find({ username: { $in: handles }, id: { $ne: session.userId } }, { projection: { id: 1 } }).toArray();
+        for (const target of people) {
+          await createNotification(db, {
+            userId: String(target.id ?? ""), actorId: session.userId, actorName: session.displayName,
+            actorInitials: created.authorInitials, type: "mention", postId: id, postTitle: title,
+          });
+        }
+      }
+    }
   } catch {
     return storageUnavailableResponse("The notice was not saved. Please try again later.");
   }

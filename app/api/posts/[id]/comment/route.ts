@@ -118,6 +118,9 @@ export async function POST(
       authorId: session.userId,
     });
 
+    const postTitle = typeof post.title === "object" && post.title !== null
+      ? String((post.title as { en?: string }).en ?? "")
+      : "";
     await createNotification(db, {
       userId: String(post.authorId ?? ""),
       actorId: session.userId,
@@ -125,10 +128,23 @@ export async function POST(
       actorInitials: initials,
       type: "comment",
       postId,
-      postTitle: typeof post.title === "object" && post.title !== null
-        ? String((post.title as { en?: string }).en ?? "")
-        : "",
+      postTitle,
     });
+    const handles = Array.from(new Set(
+      Array.from(content.matchAll(/(?:^|\s)@([a-zA-Z0-9_]{3,24})/g), match => match[1].toLowerCase()),
+    )).slice(0, 5);
+    if (handles.length) {
+      const people = await db.collection(MONGO_COLLECTIONS.profiles)
+        .find({ username: { $in: handles } }, { projection: { id: 1 } }).toArray();
+      for (const target of people) {
+        const targetId = String(target.id ?? "");
+        if (!targetId || targetId === String(post.authorId ?? "") || targetId === session.userId) continue;
+        await createNotification(db, {
+          userId: targetId, actorId: session.userId, actorName: session.displayName,
+          actorInitials: initials, type: "mention", postId, postTitle,
+        });
+      }
+    }
   } catch {
     return storageUnavailableResponse("The comment was not saved.");
   }

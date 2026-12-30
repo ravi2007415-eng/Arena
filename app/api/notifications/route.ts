@@ -15,10 +15,12 @@ async function readSession(request: Request) {
   }
 }
 
+const NOTIFICATION_TYPES = new Set([
+  "like", "comment", "follow", "reminder", "mention", "registration", "team", "result", "live",
+]);
+
 function toItem(doc: Record<string, unknown>) {
-  const type = doc.type === "like" || doc.type === "comment" || doc.type === "follow" || doc.type === "reminder"
-    ? doc.type
-    : "follow";
+  const type = typeof doc.type === "string" && NOTIFICATION_TYPES.has(doc.type) ? doc.type : "follow";
   return {
     id: String(doc.id ?? doc._id ?? ""),
     actorId: String(doc.actorId ?? ""),

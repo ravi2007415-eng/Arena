@@ -6,11 +6,16 @@ import { BadgeCheck, Lock, Users } from "lucide-react";
 import type { FeedPost, Story } from "@/lib/arena-types";
 import { useArena } from "../ArenaProvider";
 import { PostThumbnail } from "./PostThumbnail";
+import { PlayerCard, ProfileAvatar, ShareProfile } from "./ProfileTools";
 import { type Person, useAction, useResource, write } from "./community-client";
 
 interface Details {
-  profile: Person; locked: boolean; following: boolean; requested: boolean; restricted: boolean;
+  profile: Person & {
+    team?: string; experience?: string; available?: boolean; links?: string[]; registrations?: number;
+  };
+  locked: boolean; following: boolean; requested: boolean; restricted: boolean;
   followers?: Person[]; follows?: Person[]; requests?: Person[]; blocked?: Person[]; restrictions?: Person[]; highlights?: Story[];
+  pinnedPosts?: FeedPost[];
 }
 export function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
   const cls = `${large ? "size-20 text-xl" : "size-10 text-xs"} shrink-0 rounded-full object-cover`;
@@ -115,8 +120,13 @@ export function PlayerProfile() {
       }
     });
   }
+  const pinned = data.locked ? [] : (data.pinnedPosts ?? []);
+  const pinnedIds = new Set(pinned.map(post => post.id));
+  const posts = [...pinned, ...(grid.data?.data ?? []).filter(post => !pinnedIds.has(post.id))];
+  const card = { ...p, links: p.links ?? [] };
   return <section className="space-y-4 p-4">
-    <div className="flex items-center gap-4"><Avatar person={p} large/>
+    <div className="flex items-center gap-4">
+      <ProfileAvatar name={p.displayName} src={p.avatarUrl}><Avatar person={p} large/></ProfileAvatar>
       <div className="min-w-0 wrap-anywhere"><h1 className="text-xl font-bold">{p.displayName} {p.verified && <BadgeCheck className="inline text-link"/>}</h1>
         {p.username && <p className="text-muted">@{p.username}</p>}</div></div>
     {mine ? <Link className="arena-btn" href={`/${locale}/profile`}>{t("navigation.profile")}</Link> : currentUser ?
@@ -127,11 +137,20 @@ export function PlayerProfile() {
           {data.restricted ? (ta ? "கட்டுப்பாடு நீக்கு" : "Unrestrict") : (ta ? "கட்டுப்படுத்து" : "Restrict")}</button>
         <button className="arena-btn text-danger" disabled={busy} onClick={() => confirm(ta ? "இவரைத் தடுக்கவா?" : "Block this person and remove follows?") && act("block")}>{ta ? "தடு" : "Block"}</button>
       </div> : <Link className="arena-btn" href={`/${locale}/profile?next=${address}`}>{ta ? "உள்நுழை" : "Sign in"}</Link>}
+    <div className="arena-row">
+      <ShareProfile id={p.username ? `@${p.username}` : p.id} displayName={p.displayName} private={!!p.private}/>
+    </div>
     {data.locked ? <p className="arena-panel"><Lock size={18} className="mr-2 inline"/>{ta ? "தனிப்பட்ட கணக்கு" : "Private account"}</p> : <>
       <div className="space-y-1 wrap-anywhere text-sm"><p>{p.bio}</p><strong>{[p.sports,p.position].filter(Boolean).join(" · ")}</strong><p>{p.achievements}</p>
         <p className="text-muted">{ta ? "போட்டிப் பதிவுகள்" : "Match registrations"} · {p.registrations}</p></div>
+      <PlayerCard profile={card} omit={["sports", "position", "achievements", "registrations"]}/>
       <Connections info={data} mine={mine} refresh={refresh}/>
-      <div className="grid grid-cols-3 gap-1">{grid.data?.data.map(post => <Link key={post.id} href={`/${locale}/post/${post.id}`} className="relative aspect-[3/4] overflow-hidden"><PostThumbnail post={post}/></Link>)}</div>
+      <div className="grid grid-cols-3 gap-1">{posts.map(post =>
+        <Link key={post.id} href={`/${locale}/post/${post.id}`} className="relative aspect-[3/4] overflow-hidden">
+          <PostThumbnail post={post}/>
+          {pinnedIds.has(post.id) && <span className="absolute top-1 right-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            {ta ? "பின்" : "Pinned"}</span>}
+        </Link>)}</div>
     </>}
   </section>;
 }

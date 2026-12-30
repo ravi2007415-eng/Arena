@@ -3,7 +3,9 @@ import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-sessi
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS, isMongoDuplicateKeyError } from "@/lib/mongodb";
 import { readPostInput } from "@/lib/post-input";
-import { fail, member, ok, spam, text } from "@/lib/community";
+import { fail, list, member, ok, personFields, spam, text } from "@/lib/community";
+import { profileLinks } from "@/lib/player-profile";
+import { profilePosts } from "@/lib/profile-posts";
 import sharp from "sharp";
 
 async function readSession(request: Request) {
@@ -30,12 +32,14 @@ export async function GET(request: Request) {
   try {
     const profile = await db
       .collection(MONGO_COLLECTIONS.profiles)
-      .findOne({ id: session.userId });
+      .findOne({ id: session.userId, deleting: { $ne: true }, suspended: { $ne: true } },
+        { projection: { ...personFields, sports: 1, position: 1, achievements: 1, team: 1,
+          experience: 1, available: 1, links: 1, pinnedPostIds: 1, email: 1, phone: 1, role: 1, bio: 1, createdAt: 1 } });
     if (!profile) {
       return NextResponse.json({ ok: false, error: "Profile not found." }, { status: 404 });
     }
 
-    const [posts, followers, following] = await Promise.all([
+    const [posts, followers, following, registrations, pinnedPosts] = await Promise.all([
       db.collection(MONGO_COLLECTIONS.posts).countDocuments({
         authorId: session.userId,
         isDraft: { $ne: true },
@@ -43,6 +47,8 @@ export async function GET(request: Request) {
       }),
       db.collection(MONGO_COLLECTIONS.follows).countDocuments({ targetId: session.userId }),
       db.collection(MONGO_COLLECTIONS.follows).countDocuments({ followerId: session.userId }),
+      db.collection("entries").countDocuments({ userId: session.userId, status: "accepted" }),
+      profilePosts(db, list(profile.pinnedPostIds).slice(0, 3), session.userId),
     ]);
 
     return NextResponse.json({
@@ -55,6 +61,12 @@ export async function GET(request: Request) {
         sports: profile.sports ?? "",
         position: profile.position ?? "",
         achievements: profile.achievements ?? "",
+        team: profile.team ?? "",
+        experience: profile.experience ?? "",
+        available: profile.available === true,
+        links: profileLinks(profile.links) ?? [],
+        registrations,
+        pinnedPosts,
         email: String(profile.email ?? ""),
         phone: String(profile.phone ?? ""),
         role: String(profile.role ?? "viewer"),
@@ -64,7 +76,7 @@ export async function GET(request: Request) {
         createdAt: String(profile.createdAt ?? ""),
       },
       stats: { posts, followers, following },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return storageUnavailableResponse("Profile is temporarily unavailable.");
   }
@@ -86,9 +98,17 @@ export async function PATCH(request: Request) {
     updates.username = username;
   }
   if (typeof body?.private === "boolean") updates.private = body.private;
-  for (const key of ["sports", "position", "achievements"]) {
+  if (typeof body?.available === "boolean") updates.available = body.available;
+  if (body?.links !== undefined) {
+    const links = profileLinks(body.links);
+    if (!links || links.some(spam)) return fail("Use up to three valid HTTPS links.");
+    updates.links = links;
+  }
+  for (const key of ["sports", "position", "achievements", "team", "experience"]) {
     if (typeof body?.[key] === "string") {
-      const value = text(body[key], key === "achievements" ? 300 : 80);
+      const max = key === "achievements" ? 300 : 80;
+      if (body[key].length > max) return fail("Profile field too long.");
+      const value = text(body[key], max);
       if (spam(value)) return fail("That text looks like spam.");
       updates[key] = value;
     }

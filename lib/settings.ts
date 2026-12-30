@@ -5,6 +5,8 @@ export interface UserSettings {
   notifyLikes: boolean;
   notifyComments: boolean;
   notifyFollows: boolean;
+  notifyMentions: boolean;
+  notifySports: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -12,6 +14,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifyLikes: true,
   notifyComments: true,
   notifyFollows: true,
+  notifyMentions: true,
+  notifySports: true,
 };
 
 export function normalizeSettings(raw: unknown): UserSettings {
@@ -24,5 +28,7 @@ export function normalizeSettings(raw: unknown): UserSettings {
     notifyLikes: value.notifyLikes !== false,
     notifyComments: value.notifyComments !== false,
     notifyFollows: value.notifyFollows !== false,
+    notifyMentions: value.notifyMentions !== false,
+    notifySports: value.notifySports !== false,
   };
 }

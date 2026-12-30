@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, MessageCircle, RefreshCw, Send, SquarePen, X } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, Check, Ellipsis, MessageCircle, Pin, PinOff, RefreshCw, Reply, Search, Send, SquarePen, X } from "lucide-react";
 import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 import Link from "next/link";
 import { upload } from "./community-client";
 import { MEDIA_TYPES } from "@/lib/post-media";
+import { messagePreview, REACTIONS, type ThreadAction } from "@/lib/message-actions";
 
 interface Participant {
   id: string;
@@ -20,6 +21,10 @@ interface Conversation {
   participants: Participant[];
   lastMessage: string;
   lastMessageAt: string;
+  pinned: boolean;
+  muted: boolean;
+  unread: boolean;
+  lastUnsent?: boolean;
 }
 
 interface MessageItem {
@@ -34,6 +39,11 @@ interface MessageItem {
   senderInitials: string;
   text: string;
   createdAt: string;
+  editedAt?: string;
+  unsent?: boolean;
+  replyToId?: string;
+  replyTo?: { id: string; senderName: string; text: string } | null;
+  reactions?: { reaction: string; mine: boolean }[];
 }
 
 interface SearchUser {
@@ -48,11 +58,19 @@ const TAMIL_CONVERSATION_ERRORS: Record<string, string> = {
   "Choose another person.": "வேறொருவரைத் தேர்ந்தெடுக்கவும்.",
   "Person not found.": "நபர் கிடைக்கவில்லை.",
   "Messages unavailable.": "செய்திகள் கிடைக்கவில்லை.",
+  "Original message unavailable.": "அசல் செய்தி கிடைக்கவில்லை.",
+  "Message unavailable.": "செய்தி கிடைக்கவில்லை.",
+  "You are sending messages too quickly.": "சிறிது நேரம் கழித்து முயலவும்.",
   "This person is not accepting messages.": "இவர் செய்திகளை ஏற்கவில்லை.",
   "This person only accepts messages from their followers.": "இவர் பின்தொடர்பவர்களிடமிருந்து மட்டுமே செய்திகளை ஏற்கிறார்.",
 };
 
 export function MessagesClient() {
+  const { currentUser } = useArena();
+  return <Inbox key={currentUser?.id ?? "guest"} />;
+}
+
+function Inbox() {
   const { locale, currentUser, t, showToast } = useArena();
   const ta = locale === "ta";
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -62,6 +80,16 @@ export function MessagesClient() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [text, setText] = useState("");
+  const [mode, setMode] = useState<{ id: string; type: "edit" | "reply" }>();
+  const [editText, setEditText] = useState("");
+  const [options, setOptions] = useState("");
+  const [find, setFind] = useState(false);
+  const [term, setTerm] = useState("");
+  const [query, setQuery] = useState("");
+  const [threadError, setThreadError] = useState(false);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const composer = useRef<HTMLInputElement>(null);
+  const refreshThread = useRef<() => void>(() => {});
   const [sending, setSending] = useState(false);
   const [file,setFile] = useState<File>();
   const [typing,setTyping] = useState(false);
@@ -114,6 +142,7 @@ export function MessagesClient() {
     if (!currentUser || needsSignIn) return;
     let active = true;
     let fetchingActive = false;
+    let queued = false;
     let fallback: ReturnType<typeof setInterval> | undefined;
 
     const sessionEnded = () => {
@@ -142,35 +171,39 @@ export function MessagesClient() {
     };
 
     const loadActive = async () => {
-      if (!activeId || document.hidden || fetchingActive || pending.current || !navigator.onLine) return;
+      if (!active || !activeId || document.hidden || pending.current) return;
+      if (fetchingActive) { queued = true; return; }
       fetchingActive = true;
       try {
-        const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, { cache: "no-store" });
+        const path = `/api/messages/conversations/${encodeURIComponent(activeId)}`;
+        const response = await fetch(query ? `${path}/search` : path, query
+          ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: query }) }
+          : { cache: "no-store" });
         if (response.status === 401) return sessionEnded();
         if ([403, 404].includes(response.status)) {
           if (active) {
             setMessages([]);
             setActiveId(null);
+            void loadList();
           }
           return;
         }
-        if (!response.ok) return;
+        if (!response.ok) throw Error();
         const payload = (await response.json()) as { data?: MessageItem[]; typing?: boolean };
         const items = payload.data;
-        if (active && !pending.current && Array.isArray(items)) {
+        if (active && !pending.current && !queued && Array.isArray(items)) {
+          setThreadError(false);
           setTyping(!!payload.typing);
-          setMessages((old) =>
-            old.length === items.length && old.every((m, i) => m.id === items[i].id && m.read === items[i].read)
-              ? old
-              : items
-          );
+          setMessages(items);
           // Reading a thread clears its unread badge; keep the shell counters in sync.
           window.dispatchEvent(new Event("arena:activity"));
         }
       } catch {
-        // Keep the last loaded messages when a refresh fails.
+        if (active) setThreadError(true);
       } finally {
         fetchingActive = false;
+        if (active) setThreadLoading(false);
+        if (queued) { queued = false; void loadActive(); }
       }
     };
 
@@ -232,28 +265,33 @@ export function MessagesClient() {
       void loadList();
       void loadActive();
     };
+    refreshThread.current = onOnline;
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
+    window.addEventListener("arena-refresh", onOnline);
     return () => {
       active = false;
       source?.close();
       if (fallback) clearInterval(fallback);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("arena-refresh", onOnline);
     };
-  }, [activeId, currentUser, needsSignIn]);
+  }, [activeId, currentUser, needsSignIn, query]);
 
+  const latestId = messages.at(-1)?.id;
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+  }, [latestId]);
 
   useEffect(() => {
     if (!newOpen) return;
     const query = search.trim();
     if (query.length < 2) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      void fetch(`/api/users/search?q=${encodeURIComponent(query)}`, { cache: "no-store" })
+      void fetch(`/api/users/search?q=${encodeURIComponent(query)}`, { cache: "no-store", signal: controller.signal })
         .then(async (response) => {
           if (!response.ok) return;
           const payload = (await response.json()) as { data?: SearchUser[] };
@@ -261,25 +299,75 @@ export function MessagesClient() {
         })
         .catch(() => undefined);
     }, 350);
-    return () => clearTimeout(timer);
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [search, newOpen]);
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeId);
   const otherParticipant = activeConversation?.participants.find((participant) => participant.id !== currentUser?.id)
     ?? activeConversation?.participants[0];
+  const editing = mode?.type === "edit";
+  const selected = messages.find(message => message.id === mode?.id && !message.unsent);
+  const unavailable = ta ? "செய்தி கிடைக்கவில்லை" : "Message unavailable";
+  const unsent = ta ? "செய்தி திரும்பப் பெறப்பட்டது" : "Message unsent";
+  const pinLabel = activeConversation?.pinned ? (ta ? "பின்னை நீக்கு" : "Unpin conversation") : (ta ? "உரையாடலைப் பின் செய்" : "Pin conversation");
+  const muteLabel = activeConversation?.muted ? (ta ? "அறிவிப்புகளை இயக்கு" : "Unmute notifications") : (ta ? "அறிவிப்புகளை முடக்கு" : "Mute notifications");
+  const findLabel = ta ? "செய்திகளைத் தேடு" : "Search messages";
+  const clearSearch = () => {
+    setFind(false);
+    setTerm("");
+    if (query) {
+      setThreadLoading(true);
+      setMessages([]);
+      setQuery("");
+    }
+  };
 
   const openConversation = (id: string) => {
     setFile(undefined);
     setTyping(false);
     setActiveId(id);
+    setThreadLoading(true);
+    setThreadError(false);
+    setMode(undefined);
+    setOptions("");
+    clearSearch();
     setMessages([]);
     setText("");
   };
 
+  const perform = async (action: ThreadAction) => {
+    if (!activeId || pending.current) return;
+    pending.current = true;
+    setSending(true);
+    try {
+      const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action),
+      });
+      if (!response.ok) throw Error((await response.json()).error);
+      setOptions("");
+      if (action.action === "edit" || (action.action === "unsend" && mode?.id === action.messageId)) setMode(undefined);
+      if (action.action === "pin" || action.action === "mute") {
+        const key = action.action === "pin" ? "pinned" : "muted";
+        setConversations(list => list.map(item => item.id === activeId ? { ...item, [key]: action.value } : item));
+        showToast({ title: action.action === "pin" ? (action.value ? (ta ? "பின் செய்யப்பட்டது" : "Conversation pinned") : (ta ? "பின் நீக்கப்பட்டது" : "Conversation unpinned"))
+          : (action.value ? (ta ? "அறிவிப்புகள் முடக்கப்பட்டன" : "Notifications muted") : (ta ? "அறிவிப்புகள் இயக்கப்பட்டன" : "Notifications unmuted")), variant: "success" });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      showToast({ title: (ta ? TAMIL_CONVERSATION_ERRORS[message] : message) || t("common.tryAgain"), variant: "error" });
+    } finally {
+      pending.current = false;
+      setSending(false);
+      refreshThread.current();
+    }
+  };
+
   const handleSend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (editing) return perform({ action: "edit", messageId: mode.id, text: editText });
     const value = text.trim();
-    if ((!value && !file) || !activeId || sending) return;
+    if ((!value && !file) || !activeId || pending.current) return;
+    const fields = { text: value, replyToId: mode?.id };
     pending.current=true;
     setText("");
     setSending(true);
@@ -298,29 +386,34 @@ export function MessagesClient() {
       const response = await fetch(`/api/messages/conversations/${encodeURIComponent(activeId)}`, {
         method: "POST",
         headers: file ? undefined : { "Content-Type": "application/json" },
-        body: file ? upload(file,{text:value}) : JSON.stringify({ text: value }),
+        body: file ? upload(file, fields) : JSON.stringify(fields),
       });
       const payload = (await response.json().catch(() => null)) as
         | { ok?: boolean; error?: string; data?: MessageItem }
         | null;
       if (!response.ok || !payload?.ok || !payload.data) {
-        throw new Error("send failed");
+        throw new Error(payload?.error ?? "");
       }
       const saved = payload.data;
       setFile(undefined);
+      setMode(undefined);
+      setOptions("");
+      clearSearch();
       setMessages((list) => list.map((message) => message.id === tempId ? saved : message));
       setConversations((list) => list.map((conversation) =>
         conversation.id === activeId
-          ? { ...conversation, lastMessage: value.slice(0, 120), lastMessageAt: saved.createdAt }
+          ? { ...conversation, lastMessage: messagePreview({ ...saved }), lastMessageAt: saved.createdAt, lastUnsent: false }
           : conversation
       ));
-    } catch {
+    } catch (error) {
       setMessages((list) => list.filter((message) => message.id !== tempId));
       setText(value);
-      showToast({ title: t("common.tryAgain"), variant: "error" });
+      const message = error instanceof Error ? error.message : "";
+      showToast({ title: (ta ? TAMIL_CONVERSATION_ERRORS[message] : message) || t("common.tryAgain"), variant: "error" });
     } finally {
       pending.current=false;
       setSending(false);
+      refreshThread.current();
     }
   };
 
@@ -357,57 +450,142 @@ export function MessagesClient() {
     <section className="flex min-h-[70dvh] flex-col" aria-labelledby="messages-title">
       {activeId ? (
         <>
-          <header className="flex min-h-14 items-center gap-2 border-b border-[var(--border)] px-2">
-            <button type="button" disabled={sending} onClick={() => setActiveId(null)} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
+          <header className="flex min-h-14 items-center gap-1 border-b border-line px-1">
+            <button type="button" disabled={sending} onClick={() => { setActiveId(null); clearSearch(); }} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-10 items-center justify-center rounded-full">
               <ArrowLeft className="h-5 w-5" />
             </button>
             <span className="grid size-9 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
               {otherParticipant?.initials ?? "AR"}
             </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{otherParticipant?.name ?? (ta ? "உரையாடல்" : "Conversation")}</p>
+            <div className="min-w-0 flex-1 pl-1">
+              <h1 id="messages-title" className="truncate text-sm font-semibold">{otherParticipant?.name ?? (ta ? "உரையாடல்" : "Conversation")}</h1>
               <p className="text-[11px] text-[var(--muted)]">{typing ? (ta?"தட்டச்சு செய்கிறார்…":"Typing…") : ta ? "செய்திகள்" : "Messages"}</p>
             </div>
+            <button aria-label={findLabel} title={findLabel} aria-expanded={find} disabled={sending || !!mode}
+              onClick={() => find ? clearSearch() : setFind(true)} className="grid size-10 place-items-center rounded-full hover:bg-soft">
+              {find ? <X size={18} /> : <Search size={18} />}
+            </button>
+            <button aria-label={pinLabel} title={pinLabel} aria-pressed={!!activeConversation?.pinned} disabled={sending}
+              onClick={() => void perform({ action: "pin", value: !activeConversation?.pinned })}
+              className="grid size-10 place-items-center rounded-full hover:bg-soft aria-pressed:text-link">
+              {activeConversation?.pinned ? <PinOff size={18} /> : <Pin size={18} />}
+            </button>
+            <button aria-label={muteLabel} title={muteLabel} aria-pressed={!!activeConversation?.muted} disabled={sending}
+              onClick={() => void perform({ action: "mute", value: !activeConversation?.muted })}
+              className="grid size-10 place-items-center rounded-full hover:bg-soft aria-pressed:text-link">
+              {activeConversation?.muted ? <BellOff size={18} /> : <Bell size={18} />}
+            </button>
           </header>
-
+          {find && <form className="flex items-center gap-2 px-3 pt-2" role="search" onSubmit={event => {
+            event.preventDefault();
+            if (mode || sending || !term.trim() || term.trim() === query) return;
+            setMessages([]);
+            setOptions("");
+            setThreadLoading(true);
+            setQuery(term.trim());
+          }}>
+            <input autoFocus type="search" value={term} maxLength={100} aria-label={findLabel} placeholder={findLabel}
+              disabled={sending || !!mode} onChange={event => setTerm(event.target.value)}
+              className="h-10 min-w-0 flex-1 rounded-full bg-soft px-4 text-sm" />
+            <button className="min-h-10 px-2 text-sm font-semibold text-link" disabled={!term.trim() || sending || !!mode}>{ta ? "தேடு" : "Search"}</button>
+          </form>}
+          {threadError && <button className="min-h-11 text-sm text-link" onClick={() => refreshThread.current()}>
+            {ta ? "ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்." : "Could not load. Please try again."}
+          </button>}
           <div ref={listRef} className="max-h-[58dvh] min-h-[40dvh] flex-1 space-y-2 overflow-y-auto px-3 py-3">
-            {messages.length === 0 ? (
+            {threadLoading ? <p role="status" className="py-10 text-center text-sm text-muted">{ta ? "ஏற்றுகிறது…" : "Loading…"}</p> :
+            messages.length === 0 ? (
               <p className="py-10 text-center text-sm text-[var(--muted)]">
-                {ta ? "இன்னும் செய்திகள் இல்லை. முதல் செய்தியை அனுப்புங்கள்." : "No messages yet. Say hello."}
+                {threadError ? "" : query ? (ta ? "செய்திகள் எதுவும் கிடைக்கவில்லை." : "No matching messages.") :
+                  ta ? "இன்னும் செய்திகள் இல்லை. முதல் செய்தியை அனுப்புங்கள்." : "No messages yet. Say hello."}
               </p>
             ) : (
               messages.map((message) => {
                 const mine = message.senderId === currentUser?.id;
+                const myReaction = message.reactions?.find(item => item.mine)?.reaction;
+                const expanded = options === message.id;
+                const choose = (type: "edit" | "reply") => {
+                  setMode({ type, id: message.id });
+                  if (type === "edit") setEditText(message.text);
+                  setOptions("");
+                  composer.current?.focus();
+                };
                 return (
-                  <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm wrap-anywhere ${mine ? "bg-linear-to-br from-indigo-600 to-violet-600 text-white" : "bg-soft"}`}>
+                  <div key={message.id}>
+                  <div className={`flex items-center ${mine ? "flex-row-reverse" : ""}`}>
+                    <div className={`min-w-0 max-w-[80%] rounded-2xl px-4 py-2 text-sm wrap-anywhere ${message.unsent ? "border border-line text-muted italic" : mine ? "bg-linear-to-br from-indigo-600 to-violet-600 text-white" : "bg-soft"}`}>
                       {!mine && <p className="mb-0.5 text-[11px] font-semibold opacity-80">{message.senderName}</p>}
-                      <p className="whitespace-pre-line break-words">{message.text}</p>
-                      {message.postId && <Link className="block py-3 font-bold underline" href={`/${locale}/post/${message.postId}`}>{ta?"பதிவைப் பார்":"View shared post"} ↗</Link>}
+                      {message.replyToId && <blockquote className="mb-1 rounded border-l-2 border-current bg-black/10 px-2 py-1 text-xs">
+                        <strong className="block truncate">{message.replyTo?.senderName}</strong>
+                        <span className="line-clamp-2">{message.replyTo?.text ?? unavailable}</span>
+                      </blockquote>}
+                      <p className="whitespace-pre-line break-words">{message.unsent ? unsent : message.text}</p>
+                      {message.postId && <Link className="block py-3 font-bold underline" href={`/${locale}/post/${encodeURIComponent(message.postId)}`}>{ta?"பதிவைப் பார்":"View shared post"} ↗</Link>}
                       {message.mediaUrl && (message.video ? <video src={message.mediaUrl} className="max-h-60" controls playsInline preload="none"/> :
                         // eslint-disable-next-line @next/next/no-img-element
                         <img className="max-h-60 rounded-lg" src={message.mediaUrl} alt={ta?"புகைப்படம்":"Shared photo"} loading="lazy"/>)}
-                      {mine && message.read && <small>{ta?"பார்த்தார்":"Seen"} · </small>}
                       <time dateTime={message.createdAt} className={`mt-1 block text-[10px] ${mine ? "text-white/85" : "text-muted"}`}>
+                        {message.editedAt && (ta ? "திருத்தப்பட்டது · " : "Edited · ")}
+                        {mine && message.read && (ta ? "பார்த்தார் · " : "Seen · ")}
                         {formatRelativeMinutes(message.createdAt, locale)}
                       </time>
+                      {!!message.reactions?.length && <div className="mt-1 flex flex-wrap gap-1">
+                        {message.reactions.map(item => <span key={String(item.mine)} className="rounded-full bg-white px-1 text-sm text-black"
+                          title={item.mine ? (ta ? "நீங்கள்" : "You") : otherParticipant?.name}>{item.reaction}</span>)}
+                      </div>}
                     </div>
+                    {!message.unsent && !message.id.startsWith("local-") && <button aria-label={ta ? "செய்தி விருப்பங்கள்" : "Message actions"}
+                      disabled={sending} aria-expanded={expanded} className="grid size-10 shrink-0 place-items-center rounded-full text-muted hover:bg-soft"
+                      onClick={event => {
+                        setOptions(expanded ? "" : message.id);
+                        const row = event.currentTarget.parentElement?.parentElement;
+                        if (!expanded) requestAnimationFrame(() => row?.scrollIntoView({ block: "nearest" }));
+                      }}><Ellipsis size={18} /></button>}
+                  </div>
+                  {expanded && !message.unsent && <div className={`mt-1 w-fit max-w-full rounded-xl border border-line bg-background p-1 ${mine ? "ml-auto" : ""}`}
+                    onKeyDown={event => { if (event.key === "Escape") setOptions(""); }}>
+                    <div className="flex flex-wrap">{REACTIONS.map(emoji => <button key={emoji} disabled={sending}
+                      className="grid size-10 place-items-center rounded-full text-lg hover:bg-soft aria-pressed:bg-soft aria-pressed:ring-1"
+                      aria-pressed={myReaction === emoji} onClick={() => void perform({ action: "react", messageId: message.id, reaction: myReaction === emoji ? null : emoji })}>
+                      {emoji}
+                    </button>)}</div>
+                    <div className="flex flex-wrap items-center justify-around border-t border-line text-xs font-semibold">
+                      <button className="flex min-h-10 items-center gap-1 px-2" disabled={sending} onClick={() => choose("reply")}><Reply size={14} />{ta ? "பதில்" : "Reply"}</button>
+                      {mine && <>
+                        <button className="min-h-10 px-2" disabled={sending} onClick={() => choose("edit")}>{ta ? "திருத்து" : "Edit"}</button>
+                        <button className="min-h-10 px-2 text-rose-600" disabled={sending} onClick={() => {
+                          if (window.confirm(ta ? "இருவருக்கும் இந்தச் செய்தியை நீக்கவா?" : "Unsend this message for both people?"))
+                            void perform({ action: "unsend", messageId: message.id });
+                        }}>{ta ? "திரும்பப் பெறு" : "Unsend"}</button>
+                      </>}
+                    </div>
+                  </div>}
                   </div>
                 );
               })
             )}
           </div>
 
-          {file && <button className="min-h-11 truncate px-4 text-sm" onClick={()=>setFile(undefined)}>{file.name} ×</button>}
+          {mode && <div className="flex items-center gap-2 border-t border-line bg-soft pl-4 text-xs">
+            <div className="min-w-0 flex-1 py-2">
+              <strong>{editing ? (ta ? "செய்தியைத் திருத்து" : "Editing message") : (ta ? "பதில்" : "Replying to")} {editing ? "" : selected?.senderName}</strong>
+              <p className="truncate">{selected ? messagePreview({ ...selected }) : unavailable}</p>
+            </div>
+            <button className="grid size-11 shrink-0 place-items-center" aria-label={t("common.close")} disabled={sending} onClick={() => setMode(undefined)}><X size={18} /></button>
+          </div>}
+          {!editing && file && <button className="min-h-11 truncate px-4 text-sm" disabled={sending} onClick={()=>setFile(undefined)}>{file.name} ×</button>}
           <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2.5">
-            <label className="relative grid size-11 shrink-0 place-items-center rounded-full bg-soft text-xl focus-within:ring-2">+
+            {!editing && <label className="relative grid size-11 shrink-0 place-items-center rounded-full bg-soft text-xl focus-within:ring-2">+
               <input type="file" accept={MEDIA_TYPES.join(",")} aria-label={ta?"படம் சேர்":"Attach media"} disabled={sending}
                 className="absolute inset-0 w-full cursor-pointer opacity-0" onChange={e=>{setFile(e.target.files?.[0]);e.target.value="";}}/>
-            </label>
+            </label>}
             <input
-              value={text}
+              ref={composer}
+              value={editing ? editText : text}
               disabled={sending}
+              onKeyDown={event => { if (event.key === "Escape") setMode(undefined); }}
               onChange={(event) => {
+                if (editing) return setEditText(event.target.value);
                 setText(event.target.value);
                 if(Date.now()-typed.current>1800) {
                   typed.current=Date.now();
@@ -419,8 +597,9 @@ export function MessagesClient() {
               placeholder={ta ? "செய்தி எழுது..." : "Write a message..."}
               className="h-11 min-w-0 flex-1 rounded-full border border-line bg-background px-4 text-sm focus:border-link"
             />
-            <button type="submit" disabled={(!text.trim() && !file) || sending} aria-label={ta ? "அனுப்பு" : "Send"} className="grid size-11 place-items-center rounded-full bg-action text-white disabled:opacity-50">
-              <Send className="h-5 w-5" />
+            <button type="submit" disabled={sending || (!!mode && !selected) || (editing ? !editText.trim() : (!text.trim() && !file))}
+              aria-label={editing ? (ta ? "சேமி" : "Save changes") : ta ? "அனுப்பு" : "Send"} className="grid size-11 place-items-center rounded-full bg-action text-white disabled:opacity-50">
+              {editing ? <Check size={20} /> : <Send className="h-5 w-5" />}
             </button>
           </form>
         </>

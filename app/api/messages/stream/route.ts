@@ -1,6 +1,7 @@
 import { getSessionUser } from "@/lib/auth-session";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { audience } from "@/lib/community";
+import { inbox } from "../thread";
 
 const encoder = new TextEncoder();
 const POLL_MS = 700;
@@ -86,16 +87,7 @@ export async function GET(request: Request) {
           }
           const { noContact } = await audience(db, userId);
           const [docs, unread] = await Promise.all([
-            conversations
-              .find(
-                { participantIds: { $all: [userId], $nin: noContact } },
-                {
-                  projection: { _id: 0, id: 1, lastMessage: 1, lastMessageAt: 1, typingUntil: 1, typingBy: 1 },
-                  sort: { lastMessageAt: -1 },
-                  limit: 50,
-                }
-              )
-              .toArray(),
+            inbox(db, userId, noContact, true),
             messages.countDocuments({
               recipientId: userId,
               senderId: { $nin: noContact },
@@ -111,8 +103,8 @@ export async function GET(request: Request) {
 
           if (activeId) {
             const conversation = await conversations.findOne(
-              { id: activeId, participantIds: { $all: [userId], $nin: noContact } },
-              { projection: { _id: 0, typingBy: 1, typingUntil: 1 } }
+              { id: activeId, participantIds: { $all: [userId], $nin: noContact, $size: 2 } },
+              { projection: { _id: 0, typingBy: 1, typingUntil: 1, revision: 1 } }
             );
             let nextMessage: string;
             if (!conversation) {
@@ -128,6 +120,7 @@ export async function GET(request: Request) {
               nextMessage = JSON.stringify({
                 rows: rows.map((row) => [String(row.id ?? row._id ?? ""), Array.isArray(row.readBy) ? row.readBy.length : 0]),
                 typing,
+                revision: conversation.revision,
               });
             }
             if (nextMessage !== messageSignature) {

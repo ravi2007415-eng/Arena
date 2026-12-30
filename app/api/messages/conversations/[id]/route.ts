@@ -1,210 +1,137 @@
 import { randomUUID } from "node:crypto";
-import { audience, fail, list, member, ok, spam, text as field, visiblePost } from "@/lib/community";
+import type { Document, UpdateFilter } from "mongodb";
+import { fail, list, member, ok, spam, text as field, visiblePost } from "@/lib/community";
+import { isMessageId, parseThreadAction, toMessage } from "@/lib/message-actions";
 import { readPostInput } from "@/lib/post-input";
 import { sendPush } from "@/lib/push";
-import { ObjectId } from "mongodb";
-import { NextResponse } from "next/server";
-import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
-import { storageUnavailableResponse } from "@/lib/api-errors";
-import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { normalizeSettings } from "@/lib/settings";
+import { contactError, conversationFor, readMessages } from "../../thread";
 
-function toMessage(doc: Record<string, unknown>) {
-  return {
-    id: String(doc.id ?? doc._id ?? ""),
-    conversationId: String(doc.conversationId ?? ""),
-    senderId: String(doc.senderId ?? ""),
-    senderName: String(doc.senderName ?? "Arena user"),
-    senderInitials: String(doc.senderInitials ?? "AR"),
-    text: String(doc.text ?? ""),
-    mediaUrl: field(doc.mediaUrl, 200),
-    postId: field(doc.postId),
-    video: doc.video === true,
-    read: list(doc.readBy).some(id => id !== doc.senderId),
-    createdAt: String(doc.createdAt ?? ""),
-  };
+type Context = { params: Promise<{ id: string }> };
+
+export async function GET(request: Request, context: Context) {
+  return member(request, async (db, { userId }) => {
+    const { id } = await context.params;
+    const access = await conversationFor(db, id, userId);
+    if (!access) return fail("Conversation not found.", 404);
+    return ok({
+      data: await readMessages(db, id, userId),
+      typing: access.thread.typingBy !== userId && access.thread.typingUntil > Date.now(),
+    });
+  });
 }
 
-async function readSession(request: Request) {
-  try {
-    return { session: await getSessionUser(request), unavailable: false as const };
-  } catch (error) {
-    if (error instanceof SessionStorageUnavailableError) {
-      return { session: null, unavailable: true as const };
-    }
-    return { session: null, unavailable: true as const };
-  }
-}
+export async function POST(request: Request, context: Context) {
+  return member(request, async (db, { userId, displayName }) => {
+    const { id } = await context.params;
+    const access = await conversationFor(db, id, userId);
+    if (!access) return fail("Conversation not found.", 404);
+    const { recipientId } = access;
+    const input = await readPostInput(request);
+    if (input instanceof Response) return input;
+    const { body, media } = input;
+    const postId = field(body.postId);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if ((!text && !media && !postId) || text.length > 1000 || spam(text))
+      return fail("Message must be between 1 and 1000 characters.");
+    const replyToId = body.replyToId;
+    if (replyToId !== undefined && !isMessageId(replyToId)) return fail("Invalid reply.");
 
-async function conversationFor(
-  db: Awaited<ReturnType<typeof getMongoDb>>,
-  conversationId: string,
-  userId: string
-) {
-  if (!db) return null;
-  const conversation = await db
-    .collection(MONGO_COLLECTIONS.conversations)
-    .findOne({ id: conversationId });
-  if (!conversation) return null;
-  const participantIds = Array.isArray(conversation.participantIds)
-    ? conversation.participantIds.map(String)
-    : [];
-  if (!participantIds.includes(userId)) return null;
-  const access = await audience(db, userId);
-  if (participantIds.some(id => access.noContact.includes(id))) return null;
-  return conversation;
-}
-
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
-  const { session, unavailable } = await readSession(request);
-  if (unavailable) return storageUnavailableResponse("Account storage is temporarily unavailable.");
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Sign in to view messages." }, { status: 401 });
-  }
-
-  const db = await getMongoDb();
-  if (!db) return storageUnavailableResponse("Messages are temporarily unavailable.");
-
-  try {
-    const conversation = await conversationFor(db, id, session.userId);
-    if (!conversation) {
-      return NextResponse.json({ ok: false, error: "Conversation not found." }, { status: 404 });
-    }
-
-    const messages = await db
-      .collection(MONGO_COLLECTIONS.messages)
-      .find({ conversationId: id }, { projection: { media: 0 }, sort: { createdAt: -1, _id: -1 }, limit: 200 })
-      .toArray();
-
-    await db.collection(MONGO_COLLECTIONS.messages).updateMany(
-      {
-        conversationId: id,
-        _id: { $in: messages.map((message) => message._id) },
-        senderId: { $ne: session.userId },
-        readBy: { $ne: session.userId },
-      },
-      { $addToSet: { readBy: session.userId } }
-    );
-
-    return NextResponse.json({ ok: true, data: messages.reverse().map(toMessage),
-      typing: conversation.typingBy !== session.userId && conversation.typingUntil > Date.now() });
-  } catch {
-    return storageUnavailableResponse("Messages are temporarily unavailable.");
-  }
-}
-
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
-  const { session, unavailable } = await readSession(request);
-  if (unavailable) return storageUnavailableResponse("Account storage is temporarily unavailable.");
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Sign in to send messages." }, { status: 401 });
-  }
-
-  const input = await readPostInput(request);
-  if (input instanceof Response) return input;
-  const { body, media } = input;
-  const postId = field(body.postId);
-  const text = typeof body?.text === "string" ? body.text.trim() : "";
-  if ((!text && !media && !postId) || text.length > 1000 || spam(text)) {
-    return NextResponse.json(
-      { ok: false, error: "Message must be between 1 and 1000 characters." },
-      { status: 400 }
-    );
-  }
-
-  const db = await getMongoDb();
-  if (!db) return storageUnavailableResponse("The message was not sent.");
-
-  try {
-    const conversation = await conversationFor(db, id, session.userId);
-    if (!conversation) {
-      return NextResponse.json({ ok: false, error: "Conversation not found." }, { status: 404 });
-    }
-    const recentMessages = await db.collection(MONGO_COLLECTIONS.messages).countDocuments({
-      conversationId: id,
-      senderId: session.userId,
+    const messages = db.collection("messages");
+    const recent = await messages.countDocuments({
+      conversationId: id, senderId: userId,
       createdAt: { $gt: new Date(Date.now() - 60000).toISOString() },
     });
-    if (recentMessages >= 40) return fail("You are sending messages too quickly.", 429);
+    if (recent >= 40) return fail("You are sending messages too quickly.", 429);
+    const denied = await contactError(db, userId, recipientId);
+    if (denied) return denied;
+    if (postId && (!await visiblePost(db, postId, userId) || !await visiblePost(db, postId, recipientId)))
+      return fail("Post unavailable.", 403);
 
-    // Enforce each recipient's current message privacy setting on every send,
-    // not only when the conversation is first created.
-    const participantIds = Array.isArray(conversation.participantIds)
-      ? conversation.participantIds.map(String)
-      : [];
-    for (const recipientId of participantIds.filter((pid) => pid !== session.userId)) {
-      const recipientFilter = ObjectId.isValid(recipientId)
-        ? { $or: [{ id: recipientId }, { _id: new ObjectId(recipientId) }] }
-        : { id: recipientId };
-      const recipient = await db
-        .collection(MONGO_COLLECTIONS.profiles)
-        .findOne(recipientFilter, { projection: { id: 1, settings: 1 } });
-      if (!recipient) return fail("Recipient unavailable.", 404);
-      if (postId && (!await visiblePost(db, postId, session.userId) || !await visiblePost(db, postId, recipientId)))
-        return fail("Post unavailable.", 403);
-      const recipientSettings = normalizeSettings(recipient.settings);
-      if (recipientSettings.allowMessages === "nobody") {
-        return NextResponse.json(
-          { ok: false, error: "This person is not accepting messages." },
-          { status: 403 }
-        );
-      }
-      if (recipientSettings.allowMessages === "followers") {
-        const follows = await db.collection(MONGO_COLLECTIONS.follows).findOne({
-          followerId: session.userId,
-          targetId: String(recipient.id ?? recipient._id),
-        });
-        if (!follows) {
-          return NextResponse.json(
-            { ok: false, error: "This person only accepts messages from their followers." },
-            { status: 403 }
-          );
-        }
-      }
-    }
-
-    const initials = session.displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
-    const now = new Date().toISOString();
+    const parent = replyToId ? await messages.findOne(
+      { conversationId: id, id: replyToId, unsent: { $ne: true } }, { projection: { media: 0 } }
+    ) : null;
+    if (replyToId && !parent) return fail("Original message unavailable.", 404);
     const messageId = randomUUID();
+    const now = new Date().toISOString();
     const message = {
-      id: messageId,
-      recipientId: participantIds.find(p => p !== session.userId),
+      id: messageId, conversationId: id, recipientId,
+      senderId: userId, senderName: displayName,
+      senderInitials: displayName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "AR",
       ...(media ? { media, video: media.mime.startsWith("video/"), mediaUrl: `/api/files/message/${messageId}` } : {}),
       ...(postId ? { postId } : {}),
-      conversationId: id,
-      senderId: session.userId,
-      senderName: session.displayName,
-      senderInitials: initials,
-      text,
-      readBy: [session.userId],
-      createdAt: now,
+      ...(replyToId ? { replyToId } : {}),
+      text, readBy: [userId], createdAt: now,
     };
-
-    await db.collection(MONGO_COLLECTIONS.messages).insertOne(message);
-    await db.collection(MONGO_COLLECTIONS.conversations).updateOne(
-      { id },
-      { $set: { lastMessage: text.slice(0, 120) || (media ? "📎" : "↗"), lastMessageAt: now, typingUntil: 0 } }
+    await messages.insertOne(message);
+    const updated = await db.collection("conversations").findOneAndUpdate(
+      { _id: access.thread._id, participantIds: { $all: [userId, recipientId] } },
+      { $set: { lastMessageId: messageId, lastMessageAt: now, typingUntil: 0 }, $unset: { lastMessage: "" } },
+      { returnDocument: "after", projection: { mutedBy: 1 } }
     );
-    for (const uid of participantIds.filter(p => p !== session.userId)) await sendPush(db, uid, "messages");
-    return NextResponse.json({ ok: true, data: toMessage(message) }, { status: 201 });
-  } catch {
-    return storageUnavailableResponse("The message was not sent.");
-  }
+    if (!updated) {
+      await messages.deleteOne({ conversationId: id, id: messageId, senderId: userId });
+      return fail("Conversation unavailable.", 404);
+    }
+    if (!list(updated.mutedBy).includes(recipientId)) await sendPush(db, recipientId, "messages");
+    return Response.json({ ok: true, data: toMessage(message, userId, parent ?? undefined) }, { status: 201 });
+  });
 }
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
-  return member(request, async (db, user) => {
+export async function PATCH(request: Request, context: Context) {
+  return member(request, async (db, { userId }) => {
     const { id } = await context.params;
-    if (!await conversationFor(db, id, user.userId)) return fail("Conversation unavailable.", 404);
-    await db.collection("conversations").updateOne({ id }, { $set: { typingBy: user.userId, typingUntil: Date.now()+4000 } });
+    const action = parseThreadAction(request.body ? await request.json().catch(() => null) : {});
+    if (!action) return fail("Invalid conversation action.");
+    const access = await conversationFor(db, id, userId);
+    if (!access) return fail("Conversation unavailable.", 404);
+    const { thread, recipientId } = access;
+    const threads = db.collection("conversations");
+    const scope = { _id: thread._id, participantIds: { $all: [userId, recipientId] } };
+    if (action.action === "mute" || action.action === "pin") {
+      const update = (action.action === "pin"
+        ? action.value ? { $addToSet: { pinnedBy: userId } } : { $pull: { pinnedBy: userId } }
+        : action.value ? { $addToSet: { mutedBy: userId } } : { $pull: { mutedBy: userId } }) as unknown as UpdateFilter<Document>;
+      const result = await threads.updateOne(scope, update);
+      return result.matchedCount ? ok({ [action.action === "pin" ? "pinned" : "muted"]: action.value })
+        : fail("Conversation unavailable.", 404);
+    }
+    if (action.action !== "unsend") {
+      const denied = await contactError(db, userId, recipientId);
+      if (denied) return denied;
+    }
+    if (action.action === "typing") {
+      await threads.updateOne(scope, { $set: { typingBy: userId, typingUntil: Date.now() + 4000 } });
+      return ok();
+    }
+    if (!("messageId" in action)) return fail("Invalid conversation action.");
+    if (action.action === "edit" && spam(action.text)) return fail("Invalid message.");
+    const messages = db.collection("messages");
+    const filter = { conversationId: id, id: action.messageId, unsent: { $ne: true } };
+    const message = await messages.findOne(filter, { projection: { senderId: 1, createdAt: 1 } });
+    if (!message) return fail("Message unavailable.", 404);
+    const mine = message.senderId === userId;
+    if (!mine && action.action !== "react") return fail("Only the sender can change this message.", 403);
+    // Each participant owns a separate field, so simultaneous reactions cannot
+    // overwrite each other. A tombstone preserves ordering and the send limit.
+    const slot = mine ? "senderReaction" : "recipientReaction";
+    const change = action.action === "react"
+      ? action.reaction ? { $set: { [slot]: action.reaction } } : { $unset: { [slot]: "" as const } }
+      : action.action === "edit"
+        ? { $set: { text: action.text, editedAt: new Date().toISOString() } }
+        : { $set: { unsent: true }, $unset: {
+          text: "", media: "", mediaUrl: "", video: "", postId: "", replyToId: "", editedAt: "",
+          senderReaction: "", recipientReaction: "", recipientId: "", readBy: "",
+        } as const };
+    const result = await messages.updateOne({
+      ...filter, _id: message._id, senderId: mine ? userId : recipientId,
+    }, change);
+    if (!result.matchedCount) return fail("Message unavailable.", 404);
+    // Migrate a legacy cached preview only if no newer send has replaced it.
+    if (action.action !== "react" && !thread.lastMessageId && thread.lastMessageAt === message.createdAt) {
+      await threads.updateOne({ ...scope, lastMessageAt: message.createdAt, lastMessageId: { $exists: false } },
+        { $unset: { lastMessage: "" }, $set: { lastMessageId: action.messageId } });
+    }
+    await threads.updateOne(scope, { $inc: { revision: 1 } });
     return ok();
   });
 }

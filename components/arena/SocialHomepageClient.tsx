@@ -11,6 +11,7 @@ import { HomeFeedPostCard } from "./HomeFeedPostCard";
 import { LoadingSkeleton } from "./SportGraphics";
 import { StoryBar } from "./StoryBar";
 import { ArenaLogo } from "./ArenaLogo";
+import { SuggestedPlayers, TrendingTopics } from "./DiscoveryPeople";
 import { useFeed } from "./useFeed";
 
 const PAGE_SIZE = 5;
@@ -64,6 +65,7 @@ function FeedSidebar({ posts, onDistrict, showFilters }: {
           );
         })}
       </div>
+      <SuggestedPlayers compact />
       <footer className="mt-9 flex flex-wrap gap-x-3 gap-y-2 text-xs text-muted">
         <Link href="/about">{ta ? "அறிமுகம்" : "About"}</Link>
         <Link href="/contact">{ta ? "தொடர்பு" : "Contact"}</Link>
@@ -126,8 +128,9 @@ export function SocialHomepageClient() {
   const [tab, setTab] = useState(0);
   const [sport, setSport] = useState<SportId | "all">("all");
   const [district, setDistrict] = useState("all");
-  const { posts, loading, loadError, loadPosts, end } = useFeed("feed",
-    (sport!=="all"?`&sport=${sport}`:"")+(district!=="all"?`&districtId=${district}`:"")+(tab===1?"&following=1":tab===2?"&matches=1":""),
+  const { posts, trending, loading, loadError, loadPosts, end } = useFeed("feed",
+    (sport!=="all"?`&sport=${sport}`:"")+(district!=="all"?`&districtId=${district}`:"") +
+    (tab === 0 ? "&rank=forYou&discover=1" : tab === 1 ? "&following=1&discover=1" : "&matches=1&discover=1"),
     tab === 1 ? followedOrganizerIds : undefined);
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [open, setOpen] = useState(false);
@@ -177,6 +180,10 @@ export function SocialHomepageClient() {
           </button>
         )}
         <StoryBar sport={sport} selectSport={(id) => { setSport(id === sport ? "all" : id); setVisible(PAGE_SIZE); }} />
+        <div className="px-3 sm:px-0"><TrendingTopics trending={trending} onSport={id => {
+          const next = SPORT_IDS.find(item => item === id);
+          if (next) { setTab(0); setSport(next); setVisible(PAGE_SIZE); }
+        }} /></div>
         {loading ? <LoadingSkeleton /> : filtered.length ? (
           <div className="divide-y divide-line">
             {filtered.slice(0, visible).map(post => <HomeFeedPostCard key={post.id} post={post} />)}

@@ -5,7 +5,7 @@ import { audience, fail } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
-import { normalizeSettings } from "@/lib/settings";
+import { contactError, inbox, presentThreads } from "../thread";
 
 function initialsOf(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AR";
@@ -13,16 +13,6 @@ function initialsOf(name: string): string {
 
 function pairKeyFor(a: string, b: string): string {
   return [a, b].sort().join(":");
-}
-
-function toConversation(doc: Record<string, unknown>) {
-  return {
-    id: String(doc.id ?? doc._id ?? ""),
-    participantIds: Array.isArray(doc.participantIds) ? doc.participantIds.map(String) : [],
-    participants: Array.isArray(doc.participants) ? doc.participants : [],
-    lastMessage: String(doc.lastMessage ?? ""),
-    lastMessageAt: String(doc.lastMessageAt ?? ""),
-  };
 }
 
 async function readSession(request: Request) {
@@ -47,11 +37,9 @@ export async function GET(request: Request) {
   if (!db) return storageUnavailableResponse("Messages are temporarily unavailable.");
 
   try {
-    const docs = await db
-      .collection(MONGO_COLLECTIONS.conversations)
-      .find({ participantIds: { $all: [session.userId], $nin: (await audience(db,session.userId)).noContact } }, { sort: { lastMessageAt: -1 }, limit: 50 })
-      .toArray();
-    return NextResponse.json({ ok: true, data: docs.map(toConversation) });
+    const { noContact } = await audience(db, session.userId);
+    const docs = await inbox(db, session.userId, noContact);
+    return NextResponse.json({ ok: true, data: await presentThreads(db, docs, session.userId) });
   } catch {
     return storageUnavailableResponse("Messages are temporarily unavailable.");
   }
@@ -78,31 +66,19 @@ export async function POST(request: Request) {
     const targetFilter = ObjectId.isValid(targetId)
       ? { $or: [{ id: targetId }, { _id: new ObjectId(targetId) }] }
       : { id: targetId };
-    const target = await profiles.findOne(targetFilter, { projection: { id: 1, displayName: 1, settings: 1 } });
+    const target = await profiles.findOne(targetFilter, { projection: { id: 1, displayName: 1 } });
     if (!target) {
       return NextResponse.json({ ok: false, error: "Person not found." }, { status: 404 });
     }
     const targetUserId = String(target.id ?? target._id);
+    if (targetUserId === session.userId) return fail("Choose another person.");
     if ((await audience(db,session.userId)).noContact.includes(targetUserId)) return fail("Messages unavailable.", 403);
     const targetName = String(target.displayName ?? "Arena user");
 
     const conversations = db.collection(MONGO_COLLECTIONS.conversations);
     const pairKey = pairKeyFor(session.userId, targetUserId);
-    const targetSettings = normalizeSettings(target.settings);
-    if (targetSettings.allowMessages === "nobody") {
-      return NextResponse.json({ ok: false, error: "This person is not accepting messages." }, { status: 403 });
-    }
-    if (targetSettings.allowMessages === "followers") {
-      const follows = await db
-        .collection(MONGO_COLLECTIONS.follows)
-        .findOne({ followerId: session.userId, targetId: targetUserId });
-      if (!follows) {
-        return NextResponse.json(
-          { ok: false, error: "This person only accepts messages from their followers." },
-          { status: 403 }
-        );
-      }
-    }
+    const denied = await contactError(db, session.userId, targetUserId);
+    if (denied) return denied;
 
     const now = new Date().toISOString();
     const doc = {
@@ -119,8 +95,10 @@ export async function POST(request: Request) {
     };
     await conversations.createIndex({ pairKey: 1 }, { unique: true, sparse: true });
     const result = await conversations.findOneAndUpdate({ pairKey }, { $setOnInsert: doc }, { upsert: true, returnDocument: "after" });
-    if (result && result.id !== doc.id) return NextResponse.json({ ok: true, data: toConversation(result) });
-    return NextResponse.json({ ok: true, data: toConversation(doc) }, { status: 201 });
+    if (!result || !result.participantIds?.includes(session.userId) || !result.participantIds.includes(targetUserId))
+      return fail("Messages unavailable.", 403);
+    const [data] = await presentThreads(db, [result], session.userId);
+    return NextResponse.json({ ok: true, data }, { status: result.id === doc.id ? 201 : 200 });
   } catch {
     return storageUnavailableResponse("The conversation was not created.");
   }

@@ -134,6 +134,21 @@ async function check() {
   assert.equal((await player("GET", `${path}/comment`)).data[0].content.en, "Ready now");
   await admin("POST", "saved", { itemId: post.id, action: "save" });
   assert.deepEqual((await admin("GET", "saved")).items, [post.id]);
+  await admin("POST", "posts/hide", { postId: post.id, action: "hide" });
+  assert.equal((await admin("GET", "posts?type=feed")).data.some(p => p.id === post.id), false);
+  await admin("POST", "posts/hide", { postId: post.id, action: "undo" });
+  assert.equal((await admin("GET", "posts?type=feed")).data.some(p => p.id === post.id), true);
+  await admin("PATCH", "profile/me/saved", { itemId: post.id, collectionName: "Favorites" });
+  const favorites = await admin("GET", "profile/me/saved?collection=Favorites");
+  assert.equal(favorites.data[0].id, post.id);
+  assert.ok(favorites.collections.includes("Favorites"));
+  const analytics = await player("GET", "profile/me/analytics?days=30");
+  assert.equal(analytics.total, 1);
+  assert.equal(analytics.totals.likes, 1);
+  assert.equal(analytics.totals.saves, 1);
+  const pins = await player("PATCH", "profile/me/pins", { postId: post.id, pin: true });
+  assert.equal(pins.pinnedPosts[0].id, post.id);
+  assert.equal((await admin("GET", `people/${user.userId}`)).pinnedPosts[0].id, post.id);
   const report = await admin("POST", "reports", { fixtureId: post.id, reasonEn: "Check schedule" }, 201);
   assert.equal((await admin("GET", "reports")).data[0].id, report.id);
   await admin("PATCH", `admin/reports/${report.id}`, { status: "resolved" });
@@ -141,6 +156,14 @@ async function check() {
   assert.equal((await admin("GET", "stories")).data[0].id, story.id);
   await admin("POST", `stories/${story.id}/view`, {});
   assert.equal((await player("PATCH", "stories", { id: story.id, highlight: true })).viewers[0].id, owner.userId);
+  const pollStory = (await admin("POST", "stories", { poll: { question: "Who wins?", options: ["A", "B"] } }, 201)).data;
+  const voted = await player("POST", `stories/${pollStory.id}/vote`, { choice: 1 });
+  assert.deepEqual(voted.poll.counts, [0, 1]);
+  assert.equal(voted.poll.myVote, 1);
+  const archiveStory = (await admin("POST", "stories", upload({ text: "Archive day" }), 201)).data;
+  await mongo.db(dbName).collection("stories").updateOne({ id: archiveStory.id },
+    { $set: { expiresAt: new Date(Date.now() - 1000).toISOString() } });
+  assert.ok((await admin("GET", `stories/${archiveStory.id}/archive`)).length > 0);
 
   // A single solid blue 16x16 VP8 frame, generated with FFmpeg's color source.
   const frame = Buffer.from("GkXfowEAAAAAAAAfQoaBAUL3gQFC8oEEQvOBCEKChHdlYm1Ch4ECQoWBAhhTgGcB/////////xFNm3RALE27i1OrhBVJqWZTrIHlTbuMU6uEFlSua1OsggERTbuMU6uEElTDZ1OsggFY7AEAAAAAAACqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmAQAAAAAAACAq17GDD0JATYCETGF2ZldBhExhdmbsAQAAAAAAAAIAABZUrmsBAAAAAAAAO64BAAAAAAAAMteBAXPFgQGcgQAitZyDdW5khoVWX1ZQOIOBASPjg4Q7msoA4AEAAAAAAAAGsIEQuoEQElTDZwEAAAAAAAA6c3MBAAAAAAAAMGPAAQAAAAAAAARjxYEBZ8gBAAAAAAAAGEWjh0VOQ09ERVJEh4tMYXZjIGxpYnZweB9DtnUBAAAAAAAAQueBAKO9gQAAgLACAJ0BKhAAEAAARwiFhYiZhIgCAgJ1qgP4Agz9+wD+/00S//xKp/Eqn8Sqf/Eqn/0Yfww/hh/eEA==", "base64");
@@ -158,6 +181,8 @@ async function check() {
   await admin("POST", chat, { text: "See you there" }, 201);
   assert.equal((await player("GET", "messages/conversations")).data[0].id, thread.id);
   assert.equal((await player("GET", chat)).data[0].text, "See you there");
+  const found = await player("POST", `${chat}/search`, { q: "See you" });
+  assert.equal(found.data[0].text, "See you there");
   await player("PATCH", "settings", { allowMessages: "nobody" });
   assert.equal((await player("GET", "settings")).settings.allowMessages, "nobody");
   await admin("POST", "messages/conversations", { targetId: user.userId }, 403);

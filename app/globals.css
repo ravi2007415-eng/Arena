@@ -78,7 +78,7 @@ body:has([aria-modal="true"], dialog[open]) { overflow: hidden; }
   transition: background-color 150ms;
 }
 .nav-item:hover { background: var(--surface-elevated); }
-.nav-item[aria-current] { font-weight: 700; }
+.nav-item[aria-current] { font-weight: 700; background: color-mix(in srgb, var(--link) 9%, transparent); color: var(--link); }
 .nav-item svg { flex-shrink: 0; stroke-width: 1.85; }
 .nav-item[aria-current] svg { stroke-width: 2.7; }
 .nav-item:hover svg { scale: 1.05; }
@@ -89,6 +89,42 @@ body:has([aria-modal="true"], dialog[open]) { overflow: hidden; }
   border-bottom: 2px solid transparent;
 }
 .feed-tab[aria-pressed="true"] { color: var(--foreground); border-color: currentColor; }
+.arena-reel > header {
+  position: absolute; inset: auto 0 0; z-index: 2; padding-inline: 14px;
+  background: linear-gradient(transparent, #000b 28%, #000c);
+  padding-top: 22px; bottom: var(--reel-meta-height);
+}
+.arena-reel { --reel-meta-height: clamp(8rem, 20%, 10rem); }
+.arena-reel > header > button { background: #ffffff26; color: white; border: 1px solid #ffffff61; }
+.arena-reel > header p, .arena-reel > header button[aria-expanded] { color: white; }
+.arena-reel > header [aria-expanded] + div { top: auto; bottom: 100%; }
+.arena-reel > .post-meta {
+  position: absolute; inset: auto 0 2.75rem; padding: 0 4rem 0 14px;
+  height: calc(var(--reel-meta-height) - 2.75rem); background: linear-gradient(#000c, #0009);
+  pointer-events: none;
+}
+.arena-reel .post-meta > * { pointer-events: auto; }
+.arena-reel .post-meta > div:first-child {
+  position: absolute; bottom: 0; right: 16px; z-index: 3; flex-direction: column; gap: .25rem;
+}
+.arena-reel .post-meta > div:first-child button { background: #0007; backdrop-filter: blur(6px); }
+.arena-reel .post-meta > div:nth-of-type(2) { max-height: calc(100% - 3.25rem); overscroll-behavior: contain; }
+.arena-reel .post-meta :is(.text-link, button.ml-1) { color: #cbd5ff; }
+.arena-reel .post-meta > p { font-size: 12px; }
+.arena-reel :is(button, a, input):focus-visible { outline-color: white; outline-offset: -3px; }
+.arena-reel dialog :focus-visible { outline-color: var(--link); }
+@media (max-height: 640px) {
+  .arena-reel { --reel-meta-height: 6rem; }
+  .arena-reel > header { padding-top: .5rem; padding-right: 60px; }
+  .arena-reel .post-meta > div:nth-of-type(2) { display: none; }
+}
+@media (min-height: 641px) {
+  .arena-reel > header { padding-right: 62px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes sheetIn { from { opacity: .25; transform: translateY(18px); } }
+  .arena-sheet[open] { animation: sheetIn .2s var(--ease-emphasized); }
+}
 html[lang="ta"] .feed-tab { font-size: 12px; }
 html[lang="ta"] .nav-item { font-size: 14px; }
 @media (max-width: 460px) {
