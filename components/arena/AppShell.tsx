@@ -33,6 +33,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<ActivityBadges>(EMPTY_BADGES);
   const [pull, setPull] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [navigating, setNavigating] = useState(false);
+  const prevPathRef = useRef(pathname);
+
+  useEffect(() => {
+    if (prevPathRef.current === pathname) return;
+    prevPathRef.current = pathname;
+    setNavigating(true);
+    const timer = setTimeout(() => setNavigating(false), 380);
+    return () => clearTimeout(timer);
+  }, [pathname]);
 
   // Unread badges + reminder delivery + push re-attachment for the signed-in account.
   const signedIn = !!currentUser;
@@ -294,6 +304,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </dialog>
+      {navigating && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md transition-opacity duration-200"
+        >
+          <div className="flex flex-col items-center gap-3 rounded-3xl bg-black/40 p-6 shadow-2xl ring-1 ring-white/10">
+            <ArenaLogo className="h-16 w-16 animate-pulse" />
+          </div>
+        </div>
+      )}
       <ToastContainer />
     </div>
   );

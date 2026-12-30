@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Bookmark, Check, Clapperboard, Grid3x3, LogOut, Pencil, Pin, UserRound, X } from "lucide-react";
 import type { FeedPost } from "@/lib/arena-types";
-import { pickLocalized } from "@/lib/i18n";
+import { localizePath, pickLocalized } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
+import { ArenaLogo } from "./ArenaLogo";
 import { PostThumbnail } from "./PostThumbnail";
 import { MyConnections } from "./People";
 import { CreatorAnalytics } from "./CreatorAnalytics";
@@ -452,47 +453,252 @@ export function ProfileClient() {
     );
   }
 
-  return (
-    <section className="mx-auto w-full max-w-sm px-4 py-8 sm:px-0" aria-labelledby="profile-title">
-      <h1 id="profile-title" className="text-xl font-semibold">{ta ? "Arena-வில் இணைக" : "Welcome to Arena"}</h1>
-      <p className="mt-2 text-sm text-[var(--muted)]">
-        {ta ? "உங்கள் கணக்கில் உள்நுழையவும் அல்லது அமைப்பாளர் கணக்கை உருவாக்கவும்." : "Sign in to your account or create an organizer account."}
-      </p>
+  const [birthMonth, setBirthMonth] = useState("");
+  const [birthDay, setBirthDay] = useState("");
+  const [birthYear, setBirthYear] = useState("");
+  const [signupUsername, setSignupUsername] = useState("");
 
-      <div className="mt-6 grid grid-cols-2 border-b border-[var(--border)]">
-        {(["signin", "signup"] as const).map((item) => (
-          <button key={item} type="button" onClick={() => { setMode(item); setError(""); }} className="feed-tab text-sm" aria-pressed={mode === item}>
-            {item === "signin" ? (ta ? "உள்நுழை" : "Sign in") : (ta ? "கணக்கை உருவாக்கு" : "Create account")}
-          </button>
-        ))}
+  if (mode === "signup") {
+    return (
+      <section className="mx-auto w-full max-w-[460px] px-4 py-8 sm:px-0" aria-labelledby="profile-title">
+        <div className="mb-6 flex items-center gap-3">
+          <ArenaLogo className="h-9 w-9" />
+          <span className="text-sm font-semibold tracking-wide text-zinc-400">ARENA</span>
+        </div>
+
+        <h1 id="profile-title" className="text-2xl font-bold text-white">
+          {ta ? "Arena-வில் தொடங்குங்கள்" : "Get started on Arena"}
+        </h1>
+        <p className="mt-1.5 text-sm text-zinc-400">
+          {ta
+            ? "போட்டிகளில் இணையவும், அணிகளைப் பின்தொடரவும் Arena கணக்கை உருவாக்கவும்."
+            : "Create an Arena account to join tournaments, follow teams, and share moments."}
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div>
+            <label className="block text-sm font-semibold text-white">
+              {ta ? "மொபைல் எண் அல்லது மின்னஞ்சல்" : "Mobile number or email"}
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                placeholder={ta ? "மொபைல் எண் அல்லது மின்னஞ்சல்" : "Mobile number or email"}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className="mt-1.5 h-12 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-sm text-white placeholder:text-zinc-500 focus:border-white/50 focus:outline-none"
+              />
+            </label>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              {ta ? "எங்களிடமிருந்து அறிவிப்புகளைப் பெறலாம்." : "You may receive notifications from us."}
+            </p>
+          </div>
+
+          <label className="block text-sm font-semibold text-white">
+            {ta ? "கடவுச்சொல்" : "Password"}
+            <input
+              required
+              type="password"
+              minLength={8}
+              autoComplete="new-password"
+              placeholder={ta ? "கடவுச்சொல்" : "Password"}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="mt-1.5 h-12 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-sm text-white placeholder:text-zinc-500 focus:border-white/50 focus:outline-none"
+            />
+          </label>
+
+          <div>
+            <span className="block text-sm font-semibold text-white">
+              {ta ? "பிறந்த தேதி" : "Birthday"}
+            </span>
+            <div className="mt-1.5 grid grid-cols-3 gap-2.5">
+              <select
+                aria-label="Month"
+                value={birthMonth}
+                onChange={(e) => setBirthMonth(e.target.value)}
+                className="h-12 rounded-2xl border border-white/20 bg-[#121519] px-3 text-sm text-white focus:border-white/50 focus:outline-none"
+              >
+                <option value="">Month</option>
+                {["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Day"
+                value={birthDay}
+                onChange={(e) => setBirthDay(e.target.value)}
+                className="h-12 rounded-2xl border border-white/20 bg-[#121519] px-3 text-sm text-white focus:border-white/50 focus:outline-none"
+              >
+                <option value="">Day</option>
+                {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Year"
+                value={birthYear}
+                onChange={(e) => setBirthYear(e.target.value)}
+                className="h-12 rounded-2xl border border-white/20 bg-[#121519] px-3 text-sm text-white focus:border-white/50 focus:outline-none"
+              >
+                <option value="">Year</option>
+                {Array.from({ length: 60 }, (_, i) => 2012 - i).map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <label className="block text-sm font-semibold text-white">
+            {ta ? "பெயர்" : "Name"}
+            <input
+              required
+              autoComplete="name"
+              placeholder={ta ? "முழுப் பெயர்" : "Full name"}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              className="mt-1.5 h-12 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-sm text-white placeholder:text-zinc-500 focus:border-white/50 focus:outline-none"
+            />
+          </label>
+
+          <label className="block text-sm font-semibold text-white">
+            {ta ? "பயனர் பெயர்" : "Username"}
+            <input
+              autoComplete="username"
+              placeholder={ta ? "பயனர் பெயர்" : "Username"}
+              value={signupUsername}
+              onChange={(event) => setSignupUsername(event.target.value)}
+              className="mt-1.5 h-12 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-sm text-white placeholder:text-zinc-500 focus:border-white/50 focus:outline-none"
+            />
+          </label>
+
+          <p className="text-xs leading-relaxed text-zinc-400">
+            {ta
+              ? "Submit அழுத்துவதன் மூலம் Arena-வின் விதிமுறைகள் மற்றும் தனியுரிமைக் கொள்கையை ஏற்கிறீர்கள்."
+              : "By tapping Submit, you agree to create an account and to Arena's Terms, Privacy Policy and Cookies Policy."}
+          </p>
+
+          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+
+          <div className="space-y-2.5 pt-1">
+            <button
+              disabled={submitting}
+              type="submit"
+              className="h-12 w-full rounded-full bg-[#0064e0] px-4 text-sm font-semibold text-white transition hover:bg-[#0056c2] disabled:opacity-60"
+            >
+              {submitting ? (ta ? "செயலாக்கப்படுகிறது…" : "Working…") : (ta ? "சமர்ப்பி" : "Submit")}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMode("signin"); setError(""); }}
+              className="h-12 w-full rounded-full bg-[#26292e] px-4 text-sm font-semibold text-white transition hover:bg-[#32363c]"
+            >
+              {ta ? "என்னிடம் ஏற்கனவே கணக்கு உள்ளது" : "I already have an account"}
+            </button>
+          </div>
+        </form>
+      </section>
+    );
+  }
+
+  return (
+    <section className="mx-auto grid min-h-[calc(100vh-5rem)] w-full max-w-6xl grid-cols-1 lg:grid-cols-2" aria-labelledby="profile-title">
+      {/* Left Instagram-style branding & collage */}
+      <div className="hidden flex-col justify-between px-8 py-10 lg:flex">
+        <div>
+          <ArenaLogo className="h-12 w-12" />
+        </div>
+
+        <div className="my-auto flex flex-col items-center text-center">
+          <h1 id="profile-title" className="max-w-md text-3xl font-semibold leading-tight text-white">
+            {ta ? "உங்கள் " : "See everyday moments from "}
+            <span className="bg-gradient-to-r from-[#ff7a00] via-[#ff0069] to-[#d300c5] bg-clip-text text-transparent">
+              {ta ? "விளையாட்டு உலகம்." : "your sports arena."}
+            </span>
+          </h1>
+
+          <div className="relative mt-10 flex h-72 w-80 items-center justify-center">
+            <img
+              src="/sports/cricket.webp"
+              alt="Cricket"
+              className="absolute left-2 top-8 h-48 w-36 -rotate-6 rounded-2xl border border-white/15 object-cover shadow-2xl"
+            />
+            <img
+              src="/sports/football.webp"
+              alt="Football"
+              className="absolute right-2 top-8 h-48 w-36 rotate-6 rounded-2xl border border-white/15 object-cover shadow-2xl"
+            />
+            <img
+              src="/sports/stadium.webp"
+              alt="Arena Stadium"
+              className="relative z-10 h-60 w-44 rounded-3xl border-2 border-white/20 object-cover shadow-2xl"
+            />
+          </div>
+        </div>
+
+        <div className="text-xs text-zinc-500">Arena Sports Network</div>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-        {mode === "signup" && (
-          <>
-            <label className="block text-sm font-medium">
-              {ta ? "பெயர்" : "Name"}
-              <input required autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} className="mt-1.5 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm" />
-            </label>
-            <label className="block text-sm font-medium">
-              {ta ? "தொலைபேசி (விருப்பம்)" : "Phone (optional)"}
-              <input type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className="mt-1.5 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm" />
-            </label>
-          </>
-        )}
-        <label className="block text-sm font-medium">
-          {ta ? "மின்னஞ்சல்" : "Email"}
-          <input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm" />
-        </label>
-        <label className="block text-sm font-medium">
-          {ta ? "கடவுச்சொல்" : "Password"}
-          <input required type="password" minLength={mode === "signup" ? 8 : undefined} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm" />
-        </label>
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <button disabled={submitting} type="submit" className="min-h-11 w-full rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-60">
-          {submitting ? (ta ? "செயலாக்கப்படுகிறது…" : "Working…") : mode === "signin" ? (ta ? "உள்நுழை" : "Sign in") : (ta ? "கணக்கை உருவாக்கு" : "Create account")}
-        </button>
-      </form>
+      {/* Right Instagram-style login form */}
+      <div className="flex flex-col justify-center border-white/10 px-4 py-10 sm:px-10 lg:border-l lg:bg-[#121519]/60">
+        <div className="mx-auto w-full max-w-[380px]">
+          <div className="mb-6 flex items-center gap-3 lg:hidden">
+            <ArenaLogo className="h-10 w-10" />
+            <span className="text-lg font-bold text-white">Arena</span>
+          </div>
+
+          <h2 className="text-lg font-semibold text-white">
+            {ta ? "Arena-வில் உள்நுழையவும்" : "Log into Arena"}
+          </h2>
+
+          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+            <input
+              required
+              type="email"
+              autoComplete="email"
+              placeholder={ta ? "மொபைல் எண், பயனர் பெயர் அல்லது மின்னஞ்சல்" : "Mobile number, username or email"}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="h-13 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-sm text-white placeholder:text-zinc-400 focus:border-white/50 focus:outline-none"
+            />
+            <input
+              required
+              type="password"
+              autoComplete="current-password"
+              placeholder={ta ? "கடவுச்சொல்" : "Password"}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="h-13 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-sm text-white placeholder:text-zinc-400 focus:border-white/50 focus:outline-none"
+            />
+
+            {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+
+            <button
+              disabled={submitting}
+              type="submit"
+              className="mt-2 h-12 w-full rounded-full bg-[#0064e0] px-4 text-sm font-semibold text-white transition hover:bg-[#0056c2] disabled:opacity-60"
+            >
+              {submitting ? (ta ? "செயலாக்கப்படுகிறது…" : "Working…") : (ta ? "உள்நுழை" : "Log in")}
+            </button>
+          </form>
+
+          <div className="mt-4 text-center">
+            <Link href={localizePath("/contact", locale)} className="text-sm font-medium text-white/90 hover:underline">
+              {ta ? "கடவுச்சொல் மறந்துவிட்டதா?" : "Forgot password?"}
+            </Link>
+          </div>
+
+          <div className="mt-10 space-y-3">
+            <button
+              type="button"
+              onClick={() => { setMode("signup"); setError(""); }}
+              className="h-12 w-full rounded-full border border-[#0064e0] px-4 text-sm font-semibold text-[#4796ff] transition hover:bg-[#0064e0]/10"
+            >
+              {ta ? "புதிய கணக்கை உருவாக்கு" : "Create new account"}
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
