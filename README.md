@@ -20,6 +20,11 @@ npm run dev:local
 
 Configure `MONGODB_URI`, `MONGODB_DB`, and `ARENA_SESSION_SECRET` in `.env.local`. `MONGODB_DB` is required. `ARENA_SESSION_SECRET` must contain at least 32 bytes. Do not commit `.env.local` or paste its values into logs or issue reports.
 
+Optional services:
+
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — enable browser push notifications (generate a pair with `npx web-push generate-vapid-keys`). Without these keys the Settings toggle reports that push notifications are not configured. Push requires HTTPS in production.
+- `CRON_SECRET` — protects `GET /api/reminders`, which turns due match reminders into notifications and push messages. Call it from a scheduler with `Authorization: Bearer <CRON_SECRET>`. Due reminders are also delivered opportunistically when a signed-in client polls `/api/activity`.
+
 The app uses `/en` for English and `/ta` for Tamil. The default database name is `arena`.
 
 The first account created on an empty database is assigned the `admin` role so a fresh installation can review notices and use the admin dashboard. All later accounts start as `organizer`. Client-supplied `role` and `verified` fields are ignored during registration.
@@ -59,22 +64,34 @@ Review the dry-run counts and confirm the target database before applying it. Th
 - Create accepts one JPEG, PNG, WebP, MP4 or WebM file up to 4 MiB per post. Approved videos also appear in Reels. Playback depends on browser codec support. Arena stores original bytes in the MongoDB post document, so storage costs include media. The app does not transcode files or remove embedded metadata.
 - The existing `GET /api/posts` endpoint returns match notices. Use `?type=feed` for all post types or `?type=reels` for videos. The latest 100 records are returned. Files are served separately from `/api/posts/{id}/media` with visibility checks and byte-range support.
 - The sun/moon control saves the device's theme in browser storage. The More menu offers English and Tamil.
-- Likes, comments, follows, notifications, stories, and direct messages are persisted in MongoDB.
+- Likes, comments, comment likes and replies, follows, notifications, stories, and direct messages are persisted in MongoDB.
 - Likes, comments, and new saves require a published post. `GET /api/saved?include=posts` returns the signed-in user's saved IDs and the published posts among their latest 100 saves. A post can still appear in Saved after it leaves the home feed.
 - Chats and comment threads show up to 200 of the latest messages or comments, in chronological order. Older entries remain in MongoDB.
-- Settings control message privacy (`everyone`, `followers`, `nobody`) and notification preferences; message privacy is enforced when starting and sending messages.
-- Account deletion currently records a request; it does not yet delete the account and associated data.
-- Stories accept text and image URLs. OTP/Google sign-in and password reset are not enabled.
+- Public profiles live at `/{locale}/u/{id-or-@username}`. Signed-in visitors can follow or unfollow, request access to private accounts, restrict, and block or unblock other players. Private profiles only show posts and details to accepted followers. The owner's profile adds Connections & highlights (followers, following, requests, blocked), followers-only messaging and profile highlights.
+- Post authors can edit, publish drafts, archive, restore, and delete their own posts from the post page; own-profile tabs list Posts, Reels, Saved, Drafts, and Archive.
+- Messaging uses Server-Sent Events at `/api/messages/stream` for the open thread, with a polling fallback. Read receipts, a typing indicator, 4 MiB media attachments, and shared-post links are supported.
+- Settings control message privacy (`everyone`, `followers`, `nobody`), notification preferences, password change (`POST /api/account/password`), and optional browser push notifications. Message privacy is enforced when starting and sending messages.
+- Browser push notifications subscribe through the Settings toggle when VAPID keys are configured. Logging out or deleting the account removes the server-side subscription for that browser.
+- The sports hub at `/{locale}/sports` requires a signed-in account. It covers teams and join requests, match registration and reminders, tournaments, results, and standings. Sports APIs return `401` to anonymous callers.
+- Account deletion is permanent and self-service. `/delete-account` (linked from Settings) requires a signed-in session, the current password, and typing `DELETE`, then calls `DELETE /api/account`. It erases the profile, posts, media, comments, likes, saves, stories, messages, teams, entries, reminders, notifications, and push subscriptions, then signs the browser out. The last active administrator cannot be deleted (`409`) until another active administrator exists. The legacy `POST /api/account/delete-request` endpoint only records a request for logged-out visitors.
+- Stories accept text, a 4 MiB image/video file, or an image URL. They expire after 24 hours, and authors can keep them as profile highlights. OTP/Google sign-in and password reset are not enabled.
+- The web app is installable as a PWA: `public/sw.js` provides an offline fallback (`/offline`), install and update banners, and touch pull-to-refresh.
 
 ## Main routes
 
-- `/en`, `/ta` — sports feed and match filters
+- `/en`, `/ta` — sports feed, stories, match filters and sports hub shortcuts
 - `/en/reels`, `/ta/reels` — vertical video feed
 - `/en/explore`, `/ta/explore` — explore page
+- `/en/sports`, `/ta/sports` — teams, tournaments, registrations, results and standings (signed in)
+- `/en/messages`, `/ta/messages` — realtime direct messages
 - `/en/notifications`, `/ta/notifications` — notifications page
-- `/en/profile`, `/ta/profile` — profile and sign-in state
+- `/en/profile`, `/ta/profile` — profile, connections, highlights and post library
+- `/en/u/[id]`, `/ta/u/[id]` — public profile by id, username or `@username`
 - `/en/post`, `/ta/post` — organizer publishing route
-- `/privacy`, `/delete-account` — privacy and account deletion information
+- `/en/post/[id]`, `/ta/post/[id]` — post detail, comments and author post tools
+- `/en/settings`, `/ta/settings` — account, privacy, notification and push settings
+- `/en/admin`, `/ta/admin` — admin moderation dashboard
+- `/privacy`, `/delete-account`, `/offline` — privacy policy, permanent account deletion and PWA offline page
 
 ### Sports photography
 

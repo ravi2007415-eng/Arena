@@ -43,6 +43,15 @@ interface SearchUser {
   role: string;
 }
 
+const TAMIL_CONVERSATION_ERRORS: Record<string, string> = {
+  "Sign in to start a conversation.": "உரையாடலைத் தொடங்க உள்நுழையவும்.",
+  "Choose another person.": "வேறொருவரைத் தேர்ந்தெடுக்கவும்.",
+  "Person not found.": "நபர் கிடைக்கவில்லை.",
+  "Messages unavailable.": "செய்திகள் கிடைக்கவில்லை.",
+  "This person is not accepting messages.": "இவர் செய்திகளை ஏற்கவில்லை.",
+  "This person only accepts messages from their followers.": "இவர் பின்தொடர்பவர்களிடமிருந்து மட்டுமே செய்திகளை ஏற்கிறார்.",
+};
+
 export function MessagesClient() {
   const { locale, currentUser, t, showToast } = useArena();
   const ta = locale === "ta";
@@ -274,7 +283,7 @@ export function MessagesClient() {
         | { ok?: boolean; error?: string; data?: MessageItem }
         | null;
       if (!response.ok || !payload?.ok || !payload.data) {
-        throw new Error(payload?.error ?? "send failed");
+        throw new Error("send failed");
       }
       const saved = payload.data;
       setFile(undefined);
@@ -305,7 +314,11 @@ export function MessagesClient() {
         | { ok?: boolean; error?: string; data?: Conversation }
         | null;
       if (!response.ok || !payload?.ok || !payload.data) {
-        showToast({ title: payload?.error ?? t("common.tryAgain"), variant: "error" });
+        const message = payload?.error ?? "";
+        showToast({
+          title: ta ? (TAMIL_CONVERSATION_ERRORS[message] ?? t("common.tryAgain")) : (message || t("common.tryAgain")),
+          variant: "error",
+        });
         return;
       }
       const conversation = payload.data;

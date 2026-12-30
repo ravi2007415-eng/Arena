@@ -112,7 +112,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
         | { ok?: boolean; error?: string; data?: { approved?: boolean } }
         | null;
       if (!response.ok || !payload?.ok) {
-        showToast({ title: payload?.error ?? t("common.tryAgain"), variant: "error" });
+        showToast({ title: locale === "ta" ? t("common.tryAgain") : (payload?.error ?? t("common.tryAgain")), variant: "error" });
         return;
       }
       setResult({ approved: Boolean(payload.data?.approved), draft });

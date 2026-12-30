@@ -45,9 +45,21 @@ export default function DeleteAccountPage() {
         if (response.status === 403) {
           setError(tr("The password is incorrect. Your account was not deleted.", "கடவுச்சொல் தவறானது. உங்கள் கணக்கு நீக்கப்படவில்லை."));
         } else if (response.status === 409) {
-          setError(payload?.error ?? tr("This account can’t be deleted right now.", "இந்தக் கணக்கை இப்போது நீக்க முடியாது."));
+          const message = payload?.error ?? "";
+          const tamil =
+            message === "Another active administrator is required."
+              ? "மற்றொரு செயலில் உள்ள நிர்வாகி தேவை."
+              : message === "Deletion already in progress."
+                ? "நீக்கம் ஏற்கனவே செயல்பாட்டில் உள்ளது."
+                : "இந்தக் கணக்கை இப்போது நீக்க முடியாது.";
+          setError(ta ? tamil : (message || tr("This account can’t be deleted right now.", "")));
         } else {
-          setError(payload?.error ?? tr("The account could not be deleted. Please try again.", "கணக்கை நீக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்."));
+          const message = payload?.error ?? "";
+          setError(
+            ta
+              ? "கணக்கை நீக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்."
+              : (message || tr("The account could not be deleted. Please try again.", ""))
+          );
         }
         return;
       }

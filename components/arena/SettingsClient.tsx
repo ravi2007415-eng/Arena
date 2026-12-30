@@ -22,6 +22,27 @@ const MESSAGE_OPTIONS: { value: MessagePermission; en: string; ta: string }[] = 
   { value: "nobody", en: "Nobody", ta: "யாரும் இல்லை" },
 ];
 
+const TAMIL_PUSH_ERRORS: Record<string, string> = {
+  "Push notifications are not configured on this server yet.": "இந்த சேவையகத்தில் புஷ் அறிவிப்புகள் இன்னும் அமைக்கப்படவில்லை.",
+  "Notifications are blocked in your browser settings.": "உங்கள் உலாவி அமைப்புகளில் அறிவிப்புகள் தடுக்கப்பட்டுள்ளன.",
+  "Notification permission was not granted.": "அறிவிப்பு அனுமதி வழங்கப்படவில்லை.",
+  "Could not save the push subscription.": "புஷ் சந்தாவைச் சேமிக்க முடியவில்லை.",
+};
+
+const TAMIL_PASSWORD_ERRORS: Record<string, string> = {
+  "Current password is incorrect.": "தற்போதைய கடவுச்சொல் தவறானது.",
+  "New passwords do not match.": "புதிய கடவுச்சொற்கள் பொருந்தவில்லை.",
+  "Current password and a new password (at least 8 characters) are required.": "தற்போதைய கடவுச்சொல் மற்றும் புதிய கடவுச்சொல் (குறைந்தது 8 எழுத்துகள்) தேவை.",
+  "Sign in to change your password.": "கடவுச்சொல்லை மாற்ற உள்நுழையவும்.",
+  "Profile not found.": "சுயவிவரம் கிடைக்கவில்லை.",
+};
+
+/** API errors are English-only, so map known messages before showing them in the Tamil UI. */
+function localizedError(message: string, ta: boolean, tamil: Record<string, string>, fallback: string) {
+  if (!message) return fallback;
+  return ta ? (tamil[message] ?? fallback) : message;
+}
+
 export function SettingsClient() {
   const { locale, t, logout, showToast, theme, toggleTheme } = useArena();
   const ta = locale === "ta";
@@ -107,7 +128,7 @@ export function SettingsClient() {
       const message = error instanceof Error ? error.message : "";
       if (typeof Notification !== "undefined" && Notification.permission === "denied") setPushState("denied");
       else setPushState(wasOn ? "on" : (await pushIsSubscribed()) ? "on" : "off");
-      showToast({ title: message || t("common.tryAgain"), variant: "error" });
+      showToast({ title: localizedError(message, ta, TAMIL_PUSH_ERRORS, t("common.tryAgain")), variant: "error" });
     }
   };
 
@@ -150,7 +171,10 @@ export function SettingsClient() {
         | { ok?: boolean; error?: string }
         | null;
       if (!response.ok || !payload?.ok) {
-        showToast({ title: payload?.error ?? t("common.tryAgain"), variant: "error" });
+        showToast({
+          title: localizedError(payload?.error ?? "", ta, TAMIL_PASSWORD_ERRORS, t("common.tryAgain")),
+          variant: "error",
+        });
         return;
       }
       setCurrentPassword("");

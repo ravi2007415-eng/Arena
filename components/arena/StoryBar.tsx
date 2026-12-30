@@ -164,7 +164,7 @@ export function StoryBar({ sport, selectSport }: { sport: SportId | "all"; selec
         | { ok?: boolean; error?: string; data?: Story }
         | null;
       if (!response.ok || !payload?.ok || !payload.data) {
-        showToast({ title: payload?.error ?? t("common.tryAgain"), variant: "error" });
+        showToast({ title: ta ? t("common.tryAgain") : (payload?.error ?? t("common.tryAgain")), variant: "error" });
         return;
       }
       setStories((list) => [...list, payload.data as Story]);
