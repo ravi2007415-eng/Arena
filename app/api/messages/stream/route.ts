@@ -103,7 +103,7 @@ export async function GET(request: Request) {
 
           if (activeId) {
             const conversation = await conversations.findOne(
-              { id: activeId, participantIds: { $all: [userId], $nin: noContact, $size: 2 } },
+              { id: activeId, participantIds: { $all: [userId], $nin: noContact } },
               { projection: { _id: 0, typingBy: 1, typingUntil: 1, revision: 1 } }
             );
             let nextMessage: string;

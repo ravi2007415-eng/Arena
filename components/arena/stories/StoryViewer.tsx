@@ -260,7 +260,7 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
                     const percent = total ? Math.round((count / total) * 100) : 0;
                     const mine = poll.myVote === choice;
                     return (
-                      <button key={choice} type="button" disabled={voting || !story.canInteract} onClick={() => void vote(choice)}
+                      <button key={choice} type="button" disabled={voting || !story.canInteract || (poll.quiz && poll.myVote !== null)} onClick={() => void vote(choice)}
                         aria-pressed={mine}
                         className="relative block min-h-11 w-full overflow-hidden rounded-xl border border-black/10 bg-soft px-3 py-2 text-left text-sm font-medium disabled:cursor-default">
                         {showResults && <span aria-hidden="true" className={`absolute inset-y-0 left-0 ${mine ? "bg-action/25" : "bg-black/10"}`} style={{ width: `${percent}%` }} />}
@@ -274,7 +274,9 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
                 </div>
                 <p className="mt-2 text-center text-xs text-muted">
                   {total ? `${total} ${ta ? "வாக்குகள்" : total === 1 ? "vote" : "votes"}` : (ta ? "முதல் வாக்கை அளியுங்கள்" : "Be the first to vote")}
-                  {showResults && poll.myVote !== null ? ` · ${ta ? "உங்கள் தேர்வு" : "Your pick"} ✓` : ""}
+                  {poll.quiz ? <span role="status">{poll.answer === undefined ? (ta ? "வினாடி வினா · ஒரு முயற்சி" : "Quiz · one attempt") :
+                    ` · ${poll.answer === poll.myVote ? "✓ " : ""}${ta ? "சரியான பதில்" : "Correct answer"}: ${poll.options[poll.answer]}`}</span>
+                    : showResults && poll.myVote !== null ? ` · ${ta ? "உங்கள் தேர்வு" : "Your pick"} ✓` : ""}
                 </p>
               </div>
             )}

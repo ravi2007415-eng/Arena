@@ -20,6 +20,7 @@ const secret = () => randomBytes(32).toString("hex");
 const env = {
   ...process.env, NODE_ENV: "production", MONGODB_URI: uri, MONGODB_DB: dbName,
   ARENA_SESSION_SECRET: secret(), CRON_SECRET: secret(), NEXT_TELEMETRY_DISABLED: "1",
+  ARENA_TEST_CHECKOUT: "1", STRIPE_TEST_SECRET: "",
   VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: "mailto:qa@example.test",
 };
 
@@ -36,7 +37,7 @@ const covered = new Set();
 let origin;
 function session() {
   let cookie = "";
-  return async (method, path, data, status = 200, headers = {}) => {
+  const call = async (method, path, data, status = 200, headers = {}) => {
     const multipart = data instanceof FormData;
     const url = new URL(`/api/${path}`, origin);
     const response = await fetch(url, {
@@ -74,6 +75,12 @@ function session() {
     if (path !== "health") assert.equal(json.ok, response.ok, key);
     return json;
   };
+  // Uncached status probe for race conditions where callers assert different outcomes.
+  call.raw = (method, path, data) => fetch(new URL(`/api/${path}`, origin), {
+    method, redirect: "error", signal: AbortSignal.timeout(15000),
+    headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify(data),
+  });
+  return call;
 }
 
 const image = readFileSync("public/sports/cricket.webp");
@@ -229,6 +236,34 @@ async function check() {
   await admin("GET", `posts/${reel.id}`, undefined, 404);
 
   const thread = (await admin("POST", "messages/conversations", { targetId: user.userId }, 201)).data;
+  const third = session();
+  const extra = (await third("POST","auth/register",{displayName:"Third Player",email:"third@example.test",password:secret()},201)).user;
+  const quiz = (await admin("POST","stories",{highlight:true,style:{countdown:new Date(Date.now()+3600000).toISOString(),stickers:["🏁"]},
+    poll:{question:"How many?",options:["1","2"],answer:1}},201)).data;
+  const publicQuiz=(await player("GET","stories")).data.find(s=>s.id===quiz.id);
+  assert.equal(publicQuiz.poll.answer,undefined);
+  assert.equal(publicQuiz.highlight,true);
+  for (const choice of [0,1]){
+    const {poll}=await player("POST",`stories/${quiz.id}/vote`,{choice});
+    assert.equal(poll.myVote,0);
+    assert.equal(poll.answer,1);
+  }
+  await admin("POST","stories",{style:{countdown:"2020-01-01"}},400);
+  const group=(await admin("POST","messages/conversations",{members:[user.userId,extra.userId],groupName:"Team chat"},201)).data;
+  const groupPath=`messages/conversations/${group.id}`;
+  const message=(await player("POST",groupPath,{text:"Training"},201)).data;
+  await third("PATCH",groupPath,{action:"react",messageId:message.id,reaction:"👍"});
+  await admin("PATCH",groupPath,{action:"react",messageId:message.id,reaction:"🔥"});
+  assert.equal((await player("GET",groupPath)).data[0].reactions.length,2);
+  await third("PATCH",groupPath,{action:"unsend",messageId:message.id},403);
+  const call={id:thread.id,broadcast:false};
+  await third("POST","rooms",{...call,action:"check"},404);
+  const room=await admin("POST","rooms",{...call,action:"start",video:true});
+  const member=await player("POST","rooms",{...call,action:"join"});
+  assert.equal(member.session,room.session);
+  await player("POST","rooms",{...call,action:"offer",session:room.session,token:member.token,sdp:"v=0"},400);
+  await admin("POST","rooms",{...call,action:"leave",session:room.session});
+  await player("POST","rooms",{...call,action:"sync",session:room.session,token:member.token},410);
   const chat = `messages/conversations/${thread.id}`;
   assert.equal((await player("GET", chat)).conversation.id, thread.id);
   await guest("GET", chat, undefined, 401);
@@ -255,9 +290,51 @@ async function check() {
   const reminder = await mongo.db(dbName).collection("reminders").findOne({ postId: match.id });
   assert.equal(reminder.start, Date.parse(`${revisedStart.slice(0, 16)}:00+05:30`));
   assert.equal(reminder.due, reminder.start - 3600000);
+  const directory="sports/directory", cards="sports/cards";
+  const listing={action:"list",sport:"cricket",ground:"Field One",district:"chennai",date:new Date(Date.now()+86400000*2).toISOString().slice(0,10),time:"12:00"};
+  const slot=await admin("POST",directory,listing);
+  await admin("POST",directory,listing,409);
+  await player("POST",directory,{action:"reserve",id:slot.id});
+  await third("POST",directory,{action:"reserve",id:slot.id},409);
+  await third("POST",directory,{action:"release",id:slot.id},409);
+  assert.equal((await third("GET",`${directory}?sport=cricket`)).slots[0].by,undefined);
+  await player("POST",directory,{action:"release",id:slot.id});
+  await admin("POST",directory,{action:"remove",id:slot.id});
+  const raced=await admin("POST",directory,listing);
+  const race=await Promise.all([player.raw("POST",directory,{action:"reserve",id:raced.id}),third.raw("POST",directory,{action:"reserve",id:raced.id})]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  await race[0].text();await race[1].text();
+  await (race[0].status===200?player:third)("POST",directory,{action:"release",id:raced.id});
+  await admin("POST",directory,{action:"remove",id:raced.id});
+  await admin("POST","posts",{...fields,tournament:true,registrationINR:10},400);
+  await admin("POST","posts",{...fields,tournament:false,registrationINR:100},400);
+  const club=await third("POST","sports",{action:"create",name:"Chennai players",sport:"cricket"});
+  await player("PATCH","profile/me",{sports:"Cricket",available:true});
+  await third("POST",directory,{action:"invite",id:club.id,target:user.userId});
+  await admin("POST",directory,{action:"accept",id:club.id},409);
+  await player("POST",directory,{action:"accept",id:club.id});
+  const paidMatch=(await admin("POST","posts",{...fields,date:listing.date,tournament:true,registrationINR:250},201)).data;
+  const checkout={postId:paidMatch.id,teamId:club.id};
+  await third("POST","sports",{action:"join",...checkout},402);
+  const order=await third("POST","sports/checkout",{action:"create",...checkout});
+  assert.equal(order.simulated,true);
+  await player("POST","sports/checkout",{action:"confirm",...checkout,orderId:order.orderId},403);
+  await third("POST","sports/checkout",{action:"confirm",...checkout,orderId:"forged"},404);
+  for(let i=0;i<2;i++)await third("POST","sports/checkout",{action:"confirm",...checkout,orderId:order.orderId});
+  assert.equal((await admin("GET",`sports?postId=${paidMatch.id}`)).entries[0].testPaidINR,250);
+  const line={action:"line",playerId:user.userId,postId:match.id,points:8,assists:2,stops:1,award:true};
+  await player("POST",cards,line,403);
+  await admin("POST",cards,{...line,playerId:extra.userId},403);
+  await admin("POST",cards,line);
+  await admin("POST",cards,{action:"note",postId:match.id,body:"Opening play"});
+  assert.equal((await player("GET",`${cards}?postId=${match.id}`)).notes[0].body,"Opening play");
+  await third("POST","rooms",{id:match.id,broadcast:true,action:"start"},403);
+  assert.equal((await player("GET",`${cards}?sport=cricket`)).rows.length,0);
   await guest("GET", "reminders", undefined, 401);
   for (let i = 0; i < 2; i++) await guest("GET", "reminders", undefined, 200, { Authorization: `Bearer ${env.CRON_SECRET}` });
   assert.equal((await player("GET", "notifications")).data.filter(n => n.type === "reminder").length, 1);
+  await admin("POST","sports",{action:"result",postId:match.id,home:"A",away:"B",a:8,b:2});
+  assert.equal((await third("GET",`${cards}?sport=cricket`)).rows[0].points,8);
   await player("PATCH", "notifications", { id: [] }, 400);
   assert.ok((await player("GET", "activity")).alerts > 0);
   await player("PATCH", "notifications", {});
@@ -281,6 +358,9 @@ async function check() {
   assert.equal((await player("GET", "auth/me")).user, null);
   await player("POST", "auth/login", { email: credentials.email, password });
   await player("DELETE", "account", { password, confirm: "DELETE" });
+  assert.equal((await third("GET",groupPath)).conversation.participants.length,2);
+  assert.equal((await third("GET",groupPath)).data.length,0);
+  assert.equal((await third("GET",`${cards}?sport=cricket`)).rows.length,0);
   assert.equal(await mongo.db(dbName).collection("storyVotes").countDocuments({ userId: user.userId }), 0);
   assert.equal((await player("GET", "auth/me")).user, null);
   await admin("GET", path, undefined, 404);

@@ -8,6 +8,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { upload, useResource } from "./community-client";
 import { Sheet } from "./Sheet";
+import { VoiceNote } from "./VoiceNote";
+import { LiveRoom } from "./LiveRoom";
 import { MEDIA_TYPES } from "@/lib/post-media";
 import { isMessageId, messagePreview, REACTIONS, type ThreadAction } from "@/lib/message-actions";
 
@@ -18,6 +20,7 @@ interface Participant {
 }
 
 interface Conversation {
+  groupName?: string;
   id: string;
   participantIds: string[];
   participants: Participant[];
@@ -30,6 +33,7 @@ interface Conversation {
 }
 
 interface MessageItem {
+  voice?: boolean;
   mediaUrl?: string;
   video?: boolean;
   read?: boolean;
@@ -85,7 +89,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
-  const [threadInfo, setThreadInfo] = useState<Pick<Conversation, "id" | "participants" | "pinned" | "muted">>();
+  const [threadInfo, setThreadInfo] = useState<Pick<Conversation, "id" | "participants" | "groupName" | "pinned" | "muted">>();
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [text, setText] = useState("");
   const [mode, setMode] = useState<{ id: string; type: "edit" | "reply" }>();
@@ -105,6 +109,9 @@ function Inbox({ activeId }: { activeId: string | null }) {
   const pending = useRef(false);
   const [newOpen, setNewOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [members,setMembers]=useState<SearchUser[]>([]);
+  const [groupName,setGroupName]=useState("");
+  const [group,setGroup]=useState(false);
   const people = useResource<{ data: SearchUser[] }>(newOpen && search.trim().length >= 2
     ? `/api/users/search?q=${encodeURIComponent(search.trim())}` : "", 350);
   const results = people.data?.data ?? [];
@@ -407,7 +414,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
       const response = await fetch("/api/messages/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId: userId }),
+        body: JSON.stringify(group ? {groupName,members:members.map(m=>m.id)} : {targetId:userId}),
       });
       const payload = (await response.json().catch(() => null)) as
         | { ok?: boolean; error?: string; data?: Conversation }
@@ -421,6 +428,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
         return;
       }
       const conversation = payload.data;
+      setGroup(false);setMembers([]);setGroupName("");
       setConversations((list) => list.some((item) => item.id === conversation.id) ? list : [conversation, ...list]);
       setNewOpen(false);
       setSearch("");
@@ -439,12 +447,12 @@ function Inbox({ activeId }: { activeId: string | null }) {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <span className="grid size-9 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
-              {otherParticipant?.initials ?? "AR"}
+              {activeConversation?.groupName ? activeConversation.participants.length : otherParticipant?.initials ?? "AR"}
             </span>
             <div className="min-w-0 flex-1 pl-1">
-              <h1 id="messages-title" className="truncate text-sm font-semibold">{otherParticipant ?
+              <h1 id="messages-title" className="truncate text-sm font-semibold">{activeConversation?.groupName || (otherParticipant ?
                 <Link href={`/${locale}/u/${encodeURIComponent(otherParticipant.id)}`}>{otherParticipant.name}</Link>
-                : (ta ? "உரையாடல்" : "Conversation")}</h1>
+                : (ta ? "உரையாடல்" : "Conversation"))}</h1>
               <p className="text-[11px] text-[var(--muted)]">{typing ? (ta?"தட்டச்சு செய்கிறார்…":"Typing…") : ta ? "செய்திகள்" : "Messages"}</p>
             </div>
             <button aria-label={findLabel} title={findLabel} aria-expanded={find} disabled={sending || !!mode}
@@ -462,6 +470,10 @@ function Inbox({ activeId }: { activeId: string | null }) {
               {activeConversation?.muted ? <BellOff size={18} /> : <Bell size={18} />}
             </button>
           </header>
+          {activeConversation?.groupName ? <details className="border-b border-line px-3 py-2 text-xs">
+            <summary>{ta?"உறுப்பினர்கள்":"Members"} · {activeConversation.participants.length}</summary>
+            <div className="arena-row">{activeConversation.participants.map(p=><Link key={p.id} className="py-2 text-link" href={`/${locale}/u/${p.id}`}>{p.name}</Link>)}</div>
+          </details> : activeConversation && <LiveRoom key={activeId} id={activeId}/>}
           {find && <form className="flex items-center gap-2 px-3 pt-2" role="search" onSubmit={event => {
             event.preventDefault();
             if (mode || sending || !term.trim() || term.trim() === query) return;
@@ -507,7 +519,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
                       </blockquote>}
                       <p className="whitespace-pre-line break-words">{message.unsent ? unsent : message.text}</p>
                       {message.postId && <Link className="block py-3 font-bold underline" href={`/${locale}/post/${encodeURIComponent(message.postId)}`}>{ta?"பதிவைப் பார்":"View shared post"} ↗</Link>}
-                      {message.mediaUrl && (message.video ? <video src={message.mediaUrl} className="max-h-60" controls playsInline preload="none"/> :
+                      {message.mediaUrl && (message.voice ? <audio src={message.mediaUrl} controls preload="metadata" className="max-w-full" aria-label={ta?"குரல் செய்தி":"Voice message"}/> : message.video ? <video src={message.mediaUrl} className="max-h-60" controls playsInline preload="none"/> :
                         // eslint-disable-next-line @next/next/no-img-element
                         <img className="max-h-60 rounded-lg" src={message.mediaUrl} alt={ta?"புகைப்படம்":"Shared photo"} loading="lazy"/>)}
                       <time dateTime={message.createdAt} className={`mt-1 block text-[10px] ${mine ? "text-white/85" : "text-muted"}`}>
@@ -516,8 +528,8 @@ function Inbox({ activeId }: { activeId: string | null }) {
                         {formatRelativeMinutes(message.createdAt, locale)}
                       </time>
                       {!!message.reactions?.length && <div className="mt-1 flex flex-wrap gap-1">
-                        {message.reactions.map(item => <span key={String(item.mine)} className="rounded-full bg-white px-1 text-sm text-black"
-                          title={item.mine ? (ta ? "நீங்கள்" : "You") : otherParticipant?.name}>{item.reaction}</span>)}
+                        {message.reactions.map((item,i) => <span key={i} className="rounded-full bg-white px-1 text-sm text-black"
+                          title={item.mine ? (ta ? "நீங்கள்" : "You") : activeConversation?.groupName ? (ta ? "உறுப்பினர்" : "Member") : otherParticipant?.name}>{item.reaction}</span>)}
                       </div>}
                     </div>
                     {!message.unsent && !message.id.startsWith("local-") && <button aria-label={ta ? "செய்தி விருப்பங்கள்" : "Message actions"}
@@ -540,7 +552,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
                       {mine && <>
                         <button className="min-h-10 px-2" disabled={sending} onClick={() => choose("edit")}>{ta ? "திருத்து" : "Edit"}</button>
                         <button className="min-h-10 px-2 text-rose-600" disabled={sending} onClick={() => {
-                          if (window.confirm(ta ? "இருவருக்கும் இந்தச் செய்தியை நீக்கவா?" : "Unsend this message for both people?"))
+                          if (window.confirm(ta ? "அனைவருக்கும் இந்தச் செய்தியை நீக்கவா?" : "Unsend this message for everyone?"))
                             void perform({ action: "unsend", messageId: message.id });
                         }}>{ta ? "திரும்பப் பெறு" : "Unsend"}</button>
                       </>}
@@ -561,6 +573,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
           </div>}
           {!editing && file && <button className="min-h-11 truncate px-4 text-sm" disabled={sending} onClick={()=>setFile(undefined)}>{file.name} ×</button>}
           <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2.5">
+            {!editing&&!file&&!sending&&<VoiceNote key={activeId} attach={setFile}/>}
             {!editing && <label className="relative grid size-11 shrink-0 place-items-center rounded-full bg-soft text-xl focus-within:ring-2">+
               <input type="file" accept={MEDIA_TYPES.join(",")} aria-label={ta?"படம் சேர்":"Attach media"} disabled={sending}
                 className="absolute inset-0 w-full cursor-pointer opacity-0" onChange={e=>{setFile(e.target.files?.[0]);e.target.value="";}}/>
@@ -651,10 +664,10 @@ function Inbox({ activeId }: { activeId: string | null }) {
                   <li key={conversation.id}>
                     <button type="button" onClick={() => openConversation(conversation.id)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
                       <span className="grid size-12 shrink-0 place-items-center rounded-full bg-action text-xs font-bold text-white">
-                        {other?.initials ?? "AR"}
+                        {conversation.groupName ? conversation.participants.length : other?.initials ?? "AR"}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">{other?.name ?? (ta ? "உரையாடல்" : "Conversation")}</span>
+                        <span className="block truncate text-sm font-semibold">{conversation.groupName || other?.name || (ta ? "உரையாடல்" : "Conversation")}</span>
                         <span className="block truncate text-xs text-[var(--muted)]">
                           {conversation.lastMessage || (ta ? "செய்தி இல்லை" : "No messages yet")}
                         </span>
@@ -672,15 +685,25 @@ function Inbox({ activeId }: { activeId: string | null }) {
       )}
 
       {newOpen && (
-        <Sheet title={ta ? "புதிய செய்தி" : "New message"} close={() => setNewOpen(false)}>
+        <Sheet title={ta ? "புதிய செய்தி" : "New message"} close={() => {setNewOpen(false);setGroup(false);setMembers([]);setGroupName("");}}>
           <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
             <div className="mx-auto mb-3 h-1 w-10 bg-[var(--border)]" />
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold">{ta ? "புதிய செய்தி" : "New message"}</h2>
-              <button type="button" aria-label={t("common.close")} onClick={() => setNewOpen(false)} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
+              <button type="button" aria-label={t("common.close")} onClick={() => {setNewOpen(false);setGroup(false);setMembers([]);setGroupName("");}} className="inline-flex h-11 w-11 items-center justify-center rounded-full">
                 <X className="h-5 w-5" />
               </button>
             </div>
+            <label className="arena-row py-2"><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/>
+              {ta?"குழு உரையாடல்":"Group chat"}</label>
+            {group&&<div className="space-y-2">
+              <input className="arena-field" value={groupName} maxLength={60} onChange={e=>setGroupName(e.target.value)}
+                aria-label={ta?"குழு பெயர்":"Group name"} placeholder={ta?"குழு பெயர்":"Group name"}/>
+              <div className="arena-row">{members.map(m=><button key={m.id} className="arena-btn" onClick={()=>setMembers(members.filter(x=>x.id!==m.id))}>{m.displayName} ×</button>)}</div>
+              <button className="arena-btn bg-action text-white" disabled={!groupName.trim()||members.length<2} onClick={()=>void startConversation("")}>
+                {ta?"குழு உருவாக்கு":"Create group"} · {members.length}/9</button>
+              <p className="text-xs text-muted">{ta?"2–9 பேரைத் தேர்ந்தெடுக்கவும்":"Select 2–9 people"}</p>
+            </div>}
             <input
               autoFocus
               value={search}
@@ -693,7 +716,8 @@ function Inbox({ activeId }: { activeId: string | null }) {
             <ul className="mt-2 divide-y divide-[var(--border)]">
               {results.map((user) => (
                 <li key={user.id}>
-                  <button type="button" onClick={() => void startConversation(user.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                  <button type="button" disabled={group&&(members.length>=9||members.some(m=>m.id===user.id))}
+                    onClick={() => {if(group){setMembers([...members,user]);setSearch("");}else void startConversation(user.id);}} className="flex w-full items-center gap-3 py-2.5 text-left disabled:opacity-40">
                     <span className="grid size-10 shrink-0 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
                       {user.initials}
                     </span>

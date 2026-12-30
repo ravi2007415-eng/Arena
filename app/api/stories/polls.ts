@@ -24,7 +24,13 @@ export async function withResults(db: Db, stories: ExtendedStory[], userId?: str
     } },
     { $project: { _id: 0, storyId: "$_id.storyId", choice: "$_id.choice", count: 1, mine: 1 } },
   ]).toArray();
-  return stories.map(s => !s.poll ? s : {
-    ...s, poll: pollResults(s.poll, rows.filter(r => r.storyId === s.id)),
+  return stories.map(s => {
+    if (!s.poll) return s;
+    const poll = pollResults(s.poll, rows.filter(r => r.storyId === s.id));
+    if (poll.quiz && s.authorId !== userId && poll.myVote === null) {
+      delete poll.answer;
+      poll.counts.fill(0);
+    }
+    return { ...s, poll };
   });
 }

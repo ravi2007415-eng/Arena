@@ -9,6 +9,10 @@ import { SPORT_IDS } from "@/lib/sport-themes";
 import { matchStart, type Bracket, type LiveScore, type Score } from "@/lib/sports";
 import { useArena } from "../ArenaProvider";
 import { PersonLink } from "./People";
+import { LiveRoom } from "./LiveRoom";
+import { ScoreCards } from "./ScoreCards";
+import { SportsDirectory } from "./SportsDirectory";
+import { useSearchParams } from "next/navigation";
 import { type Person, useAction, useResource, write } from "./community-client";
 import { Calendar, Rankings, Rounds, ScoreEditor, Scoreboard, type Match } from "./SportsWidgets";
 
@@ -18,6 +22,7 @@ interface Team {
 }
 
 interface Entry {
+  testPaidINR?:number;
   userId: string; postId: string; teamId: string; player?: Person; team?: string; status: string;
 }
 
@@ -147,8 +152,34 @@ function TeamCard({ team, currentUser, busy, send, ta, locale, t }: {
   </article>;
 }
 
+function Checkout({post,team,refresh}:{post:FeedPost;team:Team;refresh:()=>void}) {
+  const {ta,locale,busy,run}=useAction();
+  const params=useSearchParams();
+  const orderId=params.get("team")===team.id?params.get("checkout"):null;
+  const fields={teamId:team.id,postId:post.id,locale};
+  const [unavailable,setUnavailable]=useState(false);
+  return <div className="space-y-1">
+    <button className="arena-btn bg-action text-white" disabled={busy} onClick={()=>run(async()=>{
+      setUnavailable(false);
+      try{
+        let reference=orderId;
+        if(!reference){
+          const result=await write<{orderId:string;url:string;simulated:boolean}>("/api/sports/checkout",{...fields,action:"create"});
+          if(!result.simulated){window.location.assign(result.url);return;}
+          if(!confirm(ta?`₹${post.registrationINR} சோதனைப் பதிவை உறுதிப்படுத்தவா? பணம் வசூலிக்கப்படாது.`:`Simulate ₹${post.registrationINR} registration? No money will be collected.`))return;
+          reference=result.orderId;
+        }
+        await write("/api/sports/checkout",{...fields,action:"confirm",orderId:reference});
+        if(orderId)window.history.replaceState(null,"",`${location.pathname}#match`);
+        refresh();
+      }catch{setUnavailable(true);}
+    })}>{orderId?(ta?"கட்டணத்தைச் சரிபார்":"Verify test payment"):(ta?"சோதனைக் கட்டணம்":"Test checkout")} · ₹{post.registrationINR} · {team.name}</button>
+    {unavailable&&<p role="alert" className="text-danger">{ta?"சோதனைக் கட்டணத்தை உறுதிப்படுத்த முடியவில்லை.":"Could not verify test checkout. Please retry."}</p>}
+  </div>;
+}
+
 export function MatchActions({ post }: { post: FeedPost }) {
-  const { currentUser, data, send, busy, fallback, locale, ta } = useSports(post.id);
+  const { currentUser, data, send, busy, fallback, locale, ta, refresh } = useSports(post.id);
   const match = data?.matches[0];
   const owner = match?.mine ?? (!!currentUser && currentUser.id === post.authorId);
   const now = data?.now;
@@ -169,18 +200,20 @@ export function MatchActions({ post }: { post: FeedPost }) {
       <MapPin size={17} /><span className="wrap-anywhere">{post.venue} ↗</span></a>}
 
     {!data ? fallback : <>
+      {!result&&match?.canInteract!==false&&<LiveRoom key={post.id} id={post.id} broadcast owner={owner}/>}
       {live && <Scoreboard live score={live} />}
       {result && <Scoreboard score={result} />}
 
       <div className="flex flex-wrap items-center gap-2">
         {myEntry ? <>
           <strong>{statusLabel(myEntry.status, ta)}</strong>
+          {myEntry.testPaidINR&&<span>{ta?"சோதனைக் கட்டணம்":"Test payment"} · ₹{myEntry.testPaidINR} ✓</span>}
           {open && <button type="button" className="arena-btn" disabled={busy}
             onClick={() => void send("withdraw", { teamId: myEntry.teamId })}>{ta ? "விலகு" : "Withdraw"}</button>}
         </> : !open || match?.canInteract === false ? null : !post.tournament ? (
           <button type="button" className="arena-btn bg-action text-white" disabled={busy}
             onClick={() => void send("join")}>{ta ? "போட்டியில் சேர்" : "Join match"}</button>
-        ) : teams.length ? teams.map(team =>
+        ) : teams.length ? teams.map(team => post.registrationINR?<Checkout key={team.id} post={post} team={team} refresh={refresh}/>:
           <button type="button" key={team.id} className="arena-btn bg-action text-white" disabled={busy}
             onClick={() => void send("join", { teamId: team.id })}>
             {ta ? "விண்ணப்பி" : "Apply"} · {team.name}
@@ -214,6 +247,7 @@ export function MatchActions({ post }: { post: FeedPost }) {
               {entry.player && <PersonLink person={entry.player} />}
               <span className="min-w-0 text-muted wrap-anywhere">
                 {entry.team ? `${entry.team} · ` : ""}{statusLabel(entry.status, ta)}
+                {entry.testPaidINR&&` · ₹${entry.testPaidINR} (${ta?"சோதனை":"test"})`}
               </span>
               {entry.status === "pending" && post.tournament && !bracket && !live && !result && <>
                 <button type="button" className="arena-btn shrink-0" disabled={busy}
@@ -238,6 +272,7 @@ export function MatchActions({ post }: { post: FeedPost }) {
           <ScoreEditor score={result ?? live} finished={!!result} send={send} busy={busy} version={data.scoreVersion ?? 0} />
         </>}
       </>}
+      <ScoreCards postId={post.id} edit={!!data.canScore} live={!result}/>
     </>}
     <Link className="block py-2 font-semibold text-link" href={`/${locale}/sports`}>
       {ta ? "அணிகள் மற்றும் தரவரிசை" : "Teams & standings"} →
@@ -245,10 +280,10 @@ export function MatchActions({ post }: { post: FeedPost }) {
   </section>;
 }
 
-type HubTab = "teams" | "standings" | "matches";
+type HubTab = "teams" | "standings" | "matches" | "scouting" | "grounds";
 
 export function Sports() {
-  const { data, send, busy, fallback, ta, t, currentUser, locale } = useSports();
+  const { data, send, busy, fallback, ta, t, currentUser, locale,refresh } = useSports();
   const [tab, setTab] = useState<HubTab>("teams");
   const [sport, setSport] = useState("cricket");
   const teams = data?.teams.filter(team => team.sport === sport) ?? [];
@@ -259,14 +294,16 @@ export function Sports() {
     { id: "teams", label: ta ? "அணிகள்" : "Teams", icon: Users },
     { id: "standings", label: ta ? "தரவரிசை" : "Standings", icon: Trophy },
     { id: "matches", label: ta ? "போட்டிகள்" : "Matches", icon: CalendarDays },
+    { id: "scouting", label: ta ? "வீரர்கள்" : "Scouting", icon: Users },
+    { id: "grounds", label: ta ? "மைதானங்கள்" : "Grounds", icon: MapPin },
   ];
 
   return <section className="space-y-4 px-3 py-6 text-sm">
     <h1 className="text-2xl font-bold">{ta ? "விளையாட்டு மையம்" : "Sports hub"}</h1>
-    <div className="grid grid-cols-3 border-b border-line" role="group" aria-label={ta ? "விளையாட்டு மையப் பிரிவுகள்" : "Sports hub sections"}>
+    <div className="flex flex-wrap border-b border-line" role="group" aria-label={ta ? "விளையாட்டு மையப் பிரிவுகள்" : "Sports hub sections"}>
       {tabs.map(({ id, label, icon: Icon }) => (
         <button key={id} type="button" aria-pressed={tab === id}
-          className="feed-tab arena-row justify-center" onClick={() => setTab(id)}>
+          className="feed-tab arena-row min-w-24 flex-1 justify-center" onClick={() => setTab(id)}>
           <Icon size={18} />{label}
         </button>
       ))}
@@ -281,7 +318,8 @@ export function Sports() {
 
       {tab === "matches" && <Calendar matches={matches} now={data.now} registered={registered} />}
 
-      {tab === "standings" && <Rankings matches={sportMatches} />}
+      {tab === "standings" && <><ScoreCards sport={sport}/><Rankings matches={sportMatches} /></>}
+      {(tab==="scouting"||tab==="grounds")&&<SportsDirectory key={tab+sport} sport={sport} grounds={tab==="grounds"} clubs={teams.filter(team=>team.mine)} update={refresh}/>}
 
       {tab === "teams" && <>
         <form className="grid grid-cols-[1fr_auto] items-center gap-2" onSubmit={event => {

@@ -38,8 +38,18 @@ export function rank<T extends Candidate>(posts: T[], preferences: Signals): T[]
     (preferences.districts.has(post.districtId ?? "") ? 16 : 0) +
     (preferences.following.has(post.authorId) ? 28 : 0) +
     Math.min(24, 8 * Math.log2(1 + (preferences.authorActivity.get(post.authorId) ?? 0)));
-  // Stable sort preserves the database's descending (createdAt, _id) tie-break.
-  return posts.map(post => ({ post, score: score(post) })).sort((a, b) => b.score - a.score).map(item => item.post);
+  // Diversify near ties within the bounded ranking window, keeping a stable cursor.
+  const pool = posts.map(post => ({ post, score: score(post) }));
+  const result: T[] = [];
+  while (pool.length) {
+    const last = result.slice(-3);
+    const adjusted = (item: typeof pool[number]) => item.score -
+      18 * last.filter(p => p.authorId === item.post.authorId).length -
+      (last.length === 3 && last.every(p => p.sport === item.post.sport) ? 10 : 0);
+    const best = pool.reduce((i, item, j) => adjusted(item) > adjusted(pool[i]) ? j : i, 0);
+    result.push(pool.splice(best, 1)[0].post);
+  }
+  return result;
 }
 
 export const RANK_WINDOW = 72;
@@ -79,16 +89,28 @@ export function tagPattern(tag: string) {
 
 export interface Trend { tag?: string; sport?: string; count: number }
 export interface TrendSource {
+  districtId?: string;
+  authorId?: string;
+  createdAt?: string;
   title?: { en?: string; ta?: string };
   content?: { en?: string; ta?: string };
   sport?: string;
 }
 
-export function trending(posts: TrendSource[]): Trend[] {
+export function trending(posts: TrendSource[], model?: Signals): Trend[] {
+  const scores = new Map<Trend, number>();
   const tags = new Map<string, Trend>();
   const sports = new Map<string, Trend>();
   const pattern = new RegExp(tagPattern(""), "gu");
   for (const post of posts) {
+    const weight = 1 + (model ? sportAffinity(model, post.sport ?? "") / 40 : 0) +
+      (model?.districts.has(post.districtId ?? "") ? .6 : 0) +
+      (model?.following.has(post.authorId ?? "") ? .5 : 0) +
+      (Date.parse(post.createdAt ?? "") > Date.now() - 86400000 ? .7 : 0);
+    const add = (trend: Trend) => {
+      trend.count++;
+      scores.set(trend, (scores.get(trend) ?? 0) + weight);
+    };
     const body = [post.title?.en, post.title?.ta, post.content?.en, post.content?.ta].join(" ");
     const seen = new Set<string>();
     for (const match of body.matchAll(pattern)) {
@@ -96,15 +118,15 @@ export function trending(posts: TrendSource[]): Trend[] {
       if (seen.has(key)) continue;
       seen.add(key);
       const trend = tags.get(key) ?? { tag: match[1], count: 0 };
-      trend.count++;
+      add(trend);
       tags.set(key, trend);
     }
     if (post.sport && post.sport !== "other") {
       const trend = sports.get(post.sport) ?? { sport: post.sport, count: 0 };
-      trend.count++;
+      add(trend);
       sports.set(post.sport, trend);
     }
   }
-  const top = (values: Map<string, Trend>) => [...values.values()].sort((a, b) => b.count - a.count);
+  const top = (values: Map<string, Trend>) => [...values.values()].sort((a, b) => scores.get(b)! - scores.get(a)!);
   return [...top(tags).slice(0, 6), ...top(sports).slice(0, 3)];
 }

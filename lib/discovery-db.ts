@@ -93,7 +93,7 @@ export async function latestPage(db: Db, filter: Document, limit: number, older:
   return { documents, cursor: extra && end ? `${end.createdAt}|${end._id}` : null };
 }
 
-export async function personalizedPage(db: Db, filter: Document, limit: number, viewer: Viewer, cursor: RankedCursor | null) {
+export async function personalizedPage(db: Db, filter: Document, limit: number, viewer: Viewer, cursor: RankedCursor | null, shared?: ReturnType<typeof preferences>) {
   const posts = db.collection("posts");
   let pending = cursor?.pending ?? [];
   let older = cursor?.older ?? null;
@@ -103,7 +103,7 @@ export async function personalizedPage(db: Db, filter: Document, limit: number, 
       posts.find(before(filter, older), {
         projection: { sport: 1, districtId: 1, authorId: 1, createdAt: 1 }, sort: order, limit: size + 1,
       }).toArray(),
-      preferences(db, viewer),
+      shared ?? preferences(db, viewer),
     ]);
     const extra = candidates.length > size;
     if (extra) candidates.pop();
@@ -133,9 +133,10 @@ export async function personalizedPage(db: Db, filter: Document, limit: number, 
   return { documents, cursor: encodeRanked({ older, pending }) };
 }
 
-export async function recentTrends(db: Db, filter: Document) {
+export async function recentTrends(db: Db, filter: Document, shared?: ReturnType<typeof preferences>) {
+  const model = await shared;
   const posts = await db.collection<TrendSource>("posts").find({
     ...filter, createdAt: { $gte: new Date(Date.now() - 7 * 86_400_000).toISOString() },
-  }, { projection: { sport: 1, title: 1, content: 1 }, sort: order, limit: 250, maxTimeMS: 1500 }).toArray();
-  return trending(posts);
+  }, { projection: { sport: 1, title: 1, content: 1, districtId: 1, authorId: 1, createdAt: 1 }, sort: order, limit: 250, maxTimeMS: 1500 }).toArray();
+  return trending(posts, model);
 }

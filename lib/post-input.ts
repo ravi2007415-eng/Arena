@@ -4,10 +4,11 @@ import sharp from "sharp";
 
 type Attachment = { bytes: Buffer; mime: string };
 
-async function readAttachment(file: File, photosOnly: boolean): Promise<Attachment | null> {
+async function readAttachment(file: File, photosOnly: boolean, voice: boolean): Promise<Attachment | null> {
   const bytes = Buffer.from(await file.arrayBuffer());
   const mime = detectMediaType(bytes);
-  if (!mime || file.type !== mime) return null;
+  const audio = voice && mime?.startsWith("video/") && file.type === mime.replace("video/", "audio/");
+  if (!mime || (!audio && file.type !== mime)) return null;
   if (mime.startsWith("image/")) {
     const image = sharp(bytes, { limitInputPixels: 25000000, failOn: "warning" });
     if (((await image.metadata()).pages ?? 1) !== 1) return null;
@@ -18,6 +19,12 @@ async function readAttachment(file: File, photosOnly: boolean): Promise<Attachme
     const input = new Input({ formats: [mime === "video/mp4" ? MP4 : WEBM], source: new BufferSource(bytes) });
     try {
       const track = await input.getPrimaryVideoTrack();
+      if (audio) {
+        const sound = await input.getPrimaryAudioTrack();
+        if (track || !sound || !await sound.getCodec() || !await new EncodedPacketSink(sound).getFirstPacket()) return null;
+        const seconds = await input.computeDuration();
+        return seconds > 0 && seconds <= 65 ? { bytes, mime: file.type } : null;
+      }
       if (!track || !(await track.getCodec()) || !(await new EncodedPacketSink(track).getFirstPacket())) return null;
       const pixels = await track.getDisplayWidth() * await track.getDisplayHeight();
       if (!(pixels > 0 && pixels <= 16777216)) return null;
@@ -27,7 +34,7 @@ async function readAttachment(file: File, photosOnly: boolean): Promise<Attachme
 }
 
 // Stories, avatars and messages remain single-file uploads.
-export async function readPostInput(request: Request, { gallery = false } = {}) {
+export async function readPostInput(request: Request, { gallery = false, voice = false } = {}) {
   const type = request.headers.get("content-type") ?? "";
   const multipart = type.startsWith("multipart/form-data;");
   const limit = (multipart ? MEDIA_LIMIT : 0) + 32 * 1024;
@@ -72,7 +79,7 @@ export async function readPostInput(request: Request, { gallery = false } = {}) 
       // existing excluded `media` field, including subsequent slides.
       const items: Attachment[] = [];
       for (const file of files) {
-        const item = await readAttachment(file, files.length > 1);
+        const item = await readAttachment(file, files.length > 1, voice);
         if (!item) return invalid();
         items.push(item);
       }

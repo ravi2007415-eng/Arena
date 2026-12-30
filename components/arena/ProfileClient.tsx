@@ -13,6 +13,8 @@ import { MyConnections } from "./People";
 import { CreatorAnalytics } from "./CreatorAnalytics";
 import { SavedCollections } from "./SavedCollections";
 import { PlayerCard, ProfileAvatar, ShareProfile } from "./ProfileTools";
+import { ScoreCards } from "./ScoreCards";
+import { BadgeCheck } from "lucide-react";
 import { upload, useAction, useResource, write } from "./community-client";
 
 interface ProfileData {
@@ -220,7 +222,7 @@ function ProfileView() {
             </div>
           </ProfileAvatar>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold">{displayNameValue}</p>
+            <p className="truncate text-lg font-semibold">{displayNameValue} {profile?.verified&&<BadgeCheck className="inline text-link" aria-label={ta?"சரிபார்க்கப்பட்டது":"Verified"}/>}</p>
             {profile && <Link className="block truncate text-sm text-link" href={`/${locale}/u/${profile.username ? `@${profile.username}` : profile.id}`}>
               {profile.username ? `@${profile.username}` : (ta ? "என் பக்கம்" : "View profile")}
             </Link>}
@@ -348,6 +350,7 @@ function ProfileView() {
         {!editing && profile && (
           <PlayerCard profile={{ ...profile, registrations: profile.registrations ?? 0 }} omit={["sports", "position", "achievements"]} />
         )}
+        {!editing&&<ScoreCards playerId={currentUser.id}/>}
         <CreatorAnalytics />
         <MyConnections id={currentUser.id}/>
         <div className="arena-row library-tabs justify-center">

@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const ids = posts.map(p => String(p.id ?? p._id));
     const [entries, prefs] = await Promise.all([
       db.collection("entries").find({ postId: { $in: ids }, userId: owner ? { $nin: access.blocked } : userId },
-        { projection: { _id: 0, postId: 1, userId: 1, status: 1, teamId: 1 }, limit: 500 }).toArray(),
+        { projection: { _id: 0, postId: 1, userId: 1, status: 1, teamId: 1, testPaidINR:1 }, limit: 500 }).toArray(),
       db.collection("reminders").find({ userId, postId: { $in: ids } },
         { projection: { postId: 1, watch: 1, start: 1 } }).toArray(),
     ]);
@@ -86,6 +86,7 @@ export async function POST(request: Request) {
     const start = matchStart(post.date, post.time);
     const closed = !!(post.result || post.live || post.bracket) || start <= Date.now();
     if (action === "join") {
+      if(post.registrationINR)return fail("Checkout required.",402);
       if (closed) return fail("Registration closed.", 409);
       if (post.tournament && !await db.collection("teams").findOne({ id: teamId, ownerId: userId, sport: post.sport }))
         return fail("Select your team.");

@@ -3,19 +3,22 @@ import type { Story } from "./arena-types";
 export const colors = ["blue", "rose", "mint", "gold", "white"] as const;
 export const fonts = ["bold", "classic", "mono"] as const;
 export const positions = ["top", "center", "bottom"] as const;
-export const stickers = ["🔥", "🏆", "💪", "⚡", "❤️", "👏", "🏏", "⚽", "🎯", "🥇"];
+export const stickers = ["🔥", "🏆", "💪", "⚡", "❤️", "👏", "🏏", "⚽", "🎯", "🥇", "🏀", "🏸", "🏐", "🏁", "🏋️", "👟"];
 
 export interface StoryStyle {
   color: typeof colors[number];
   font: typeof fonts[number];
   position: typeof positions[number];
   stickers: string[];
+  countdown?: string;
 }
 export interface StoryPoll {
   question: string;
   options: string[];
   counts: number[];
   myVote: number | null;
+  quiz?: boolean;
+  answer?: number;
 }
 export interface ExtendedStory extends Story {
   style?: StoryStyle;
@@ -26,7 +29,7 @@ export interface ExtendedStory extends Story {
 
 type Extras = {
   style?: StoryStyle;
-  poll?: Pick<StoryPoll, "question" | "options">;
+  poll?: Pick<StoryPoll, "question" | "options" | "answer" | "quiz">;
   question?: string;
 };
 
@@ -49,6 +52,10 @@ export function storyExtras(body: Record<string, unknown>, spam: (s: string) => 
     if (!color || !font || !position || !Array.isArray(icons) || icons.length > 3 ||
         !icons.every(icon => stickers.includes(icon))) return null;
     extras.style = { color, font, position, stickers: icons };
+    if (style.countdown !== undefined) {
+      if (typeof style.countdown !== "string" || !Number.isFinite(Date.parse(style.countdown))) return null;
+      extras.style.countdown = new Date(style.countdown).toISOString();
+    }
   }
   const label = (value: unknown, max: number) => {
     if (typeof value !== "string") return "";
@@ -66,6 +73,11 @@ export function storyExtras(body: Record<string, unknown>, spam: (s: string) => 
     if (!prompt || options.includes("") ||
         new Set(options.map(o => o.normalize().toLowerCase())).size !== options.length) return null;
     extras.poll = { question: prompt, options };
+    if (poll.answer !== undefined) {
+      if (typeof poll.answer !== "number" || !Number.isInteger(poll.answer) || poll.answer < 0 || poll.answer >= options.length) return null;
+      extras.poll.answer = poll.answer;
+      extras.poll.quiz = true;
+    }
   }
   return extras;
 }
@@ -79,7 +91,7 @@ export function pollResults(poll: NonNullable<Extras["poll"]>,
     counts[row.choice] = row.count;
     if (row.mine) myVote = row.choice;
   }
-  return { question: poll.question, options: poll.options, counts, myVote };
+  return { question: poll.question, options: poll.options, counts, myVote, quiz: poll.quiz, answer: poll.answer };
 }
 
 export function storyMessage(story: ExtendedStory, text: string, ta: boolean, reaction = false) {

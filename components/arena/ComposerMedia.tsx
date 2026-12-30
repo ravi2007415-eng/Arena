@@ -6,6 +6,7 @@ import { ALT_LIMIT, MAX_PHOTOS, MEDIA_LIMIT, MEDIA_TYPES } from "@/lib/post-medi
 import { exportClip, original, renderPhoto, type ComposerItem, type PhotoEdit } from "@/lib/composer-media";
 import { parseCaptions } from "@/lib/captions";
 import { useArena } from "../ArenaProvider";
+import { ReelStudio } from "./ReelStudio";
 
 function Preview({ file, alt, thumbnail = false }: { file: File; alt: string; thumbnail?: boolean }) {
   const ref = useRef<HTMLImageElement>(null);
@@ -186,6 +187,9 @@ export function ComposerMedia({ items, onChange, optional, setBusy, setBlocked }
         <button type="button" className="arena-btn" onClick={() => editPhoto(original)}>{ta ? "மீட்டமை" : "Reset edits"}</button>
       </div>}
       {video && <>
+        {!trimmed && <ReelStudio key={item.file.lastModified} file={item.file} busy={setBusy} apply={file=>{
+          setBlocked(true); replace({file,video:{...video,coverTime:0}});
+        }}/>}
         {large && <p role="status" className="text-sm text-danger">{ta ? "4 MiB வரை குறைக்கவும். பெரிய வீடியோ சாதனத்தில் சேமிக்கப்படாது." : "Trim or compress to 4 MiB. Oversized video won’t be autosaved."}</p>}
         {duration > .2 && <div className="space-y-2 rounded-xl bg-soft p-3 text-sm">
           <label className="block">{ta ? "அட்டைப் படம்" : "Cover frame"} · {video.coverTime.toFixed(1)}s

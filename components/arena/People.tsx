@@ -7,6 +7,9 @@ import type { FeedPost, Story } from "@/lib/arena-types";
 import { useArena } from "../ArenaProvider";
 import { PostThumbnail } from "./PostThumbnail";
 import { PlayerCard, ProfileAvatar, ShareProfile } from "./ProfileTools";
+import { ScoreCards } from "./ScoreCards";
+import { Countdown } from "./stories/StoryFrame";
+import type { StoryStyle } from "@/lib/story-features";
 import { type Person, useAction, useResource, write } from "./community-client";
 
 interface Details {
@@ -14,7 +17,7 @@ interface Details {
     team?: string; experience?: string; available?: boolean; links?: string[]; registrations?: number;
   };
   locked: boolean; following: boolean; requested: boolean; restricted: boolean;
-  followers?: Person[]; follows?: Person[]; requests?: Person[]; blocked?: Person[]; restrictions?: Person[]; highlights?: Story[];
+  followers?: Person[]; follows?: Person[]; requests?: Person[]; blocked?: Person[]; restrictions?: Person[]; highlights?: (Story&{style?:StoryStyle})[];
   pinnedPosts?: FeedPost[];
 }
 export function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
@@ -71,6 +74,8 @@ function Connections({ info, mine, refresh }: { info: Details; mine: boolean; re
           // eslint-disable-next-line @next/next/no-img-element
           <img alt="" loading="lazy" className="max-h-52 w-full rounded-lg object-cover" src={s.mediaUrl}/>)}
         <p className="wrap-anywhere">{s.text}</p>
+        {s.style?.stickers?.join(" ")!==s.text&&<p>{s.style?.stickers?.join(" ")}</p>}
+        {s.style?.countdown&&<Countdown until={s.style.countdown}/>}
         {mine && <button className="min-h-11 text-danger" onClick={() => run(async () => {
           await write("/api/stories", { id: s.id, highlight: false }, "PATCH"); refresh();
         })}>{ta ? "நீக்கு" : "Remove highlight"}</button>}
@@ -148,6 +153,7 @@ export function PlayerProfile() {
       <div className="space-y-1 wrap-anywhere text-sm"><p>{p.bio}</p><strong>{[p.sports,p.position].filter(Boolean).join(" · ")}</strong><p>{p.achievements}</p>
         <p className="text-muted">{ta ? "போட்டிப் பதிவுகள்" : "Match registrations"} · {p.registrations}</p></div>
       <PlayerCard profile={card} omit={["sports", "position", "achievements", "registrations"]}/>
+      <ScoreCards playerId={p.id}/>
       <Connections info={data} mine={mine} refresh={refresh}/>
       {grid.error && <button className="arena-btn" onClick={grid.refresh}>{ta ? "பதிவுகளை மீண்டும் ஏற்று" : "Retry loading posts"}</button>}
       <div className="grid grid-cols-3 gap-1">{posts.map(post =>

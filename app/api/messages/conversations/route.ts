@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { NextResponse } from "next/server";
-import { audience, fail } from "@/lib/community";
+import { audience, fail, list, spam, text } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
@@ -52,9 +52,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Sign in to start a conversation." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as { targetId?: string } | null;
+  const body = (await request.json().catch(() => null)) as { targetId?: string; groupName?: string; members?: string[] } | null;
   const targetId = typeof body?.targetId === "string" ? body.targetId.trim() : "";
-  if (!targetId || targetId === session.userId) {
+  if (!body?.members && (!targetId || targetId === session.userId)) {
     return NextResponse.json({ ok: false, error: "Choose another person." }, { status: 400 });
   }
 
@@ -63,6 +63,29 @@ export async function POST(request: Request) {
 
   try {
     const profiles = db.collection(MONGO_COLLECTIONS.profiles);
+    if (body?.members) {
+      const ids = [...new Set(list(body.members))];
+      const groupName = text(body.groupName, 61);
+      if (!groupName || groupName.length > 60 || spam(groupName) || ids.length < 2 || ids.length > 9 ||
+          ids.length !== body.members.length || ids.includes(session.userId)) return fail("Invalid group.");
+      const participantIds = [session.userId, ...ids];
+      const members = await profiles.find({ id: { $in: participantIds }, suspended: { $ne:true }, deleting: { $ne:true },
+        blocked: { $nin:participantIds }, restricted: { $nin:participantIds } }, { projection:{ id:1,displayName:1 } }).toArray();
+      if (members.length !== participantIds.length) return fail("Messages unavailable.",403);
+      for (const id of ids) {
+        const denied = await contactError(db, session.userId, id);
+        if (denied) return denied;
+      }
+      const groups = db.collection("conversations");
+      if (await groups.countDocuments({ creatorId: session.userId, createdAt: { $gt: new Date(Date.now()-3600000).toISOString() } }) >= 10)
+        return fail("Group limit reached.",429);
+      const now = new Date().toISOString();
+      const doc = { id:randomUUID(), groupName, creatorId:session.userId, participantIds, createdAt:now,lastMessageAt:now,
+        participants:members.map(p=>({id:p.id,name:p.displayName,initials:initialsOf(p.displayName)})) };
+      await groups.insertOne(doc);
+      const [data] = await presentThreads(db,[doc],session.userId);
+      return NextResponse.json({ok:true,data},{status:201});
+    }
     const targetFilter = ObjectId.isValid(targetId)
       ? { $or: [{ id: targetId }, { _id: new ObjectId(targetId) }] }
       : { id: targetId };

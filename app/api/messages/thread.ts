@@ -6,10 +6,10 @@ import { normalizeSettings } from "@/lib/settings";
 export async function conversationFor(db: Db, id: string, userId: string) {
   const { noContact } = await audience(db, userId);
   const thread = await db.collection("conversations").findOne({
-    id, participantIds: { $all: [userId], $nin: noContact, $size: 2 },
+    id, participantIds: { $all: [userId], $nin: noContact },
   });
-  const recipientId = list(thread?.participantIds).find(pid => pid !== userId);
-  return thread && recipientId ? { thread, recipientId } : null;
+  const recipients = list(thread?.participantIds).filter(pid => pid !== userId);
+  return thread && recipients.length ? { thread, recipientId: recipients[0], recipients } : null;
 }
 
 // Check current recipient preferences for every outbound interaction, including
@@ -28,7 +28,7 @@ export async function contactError(db: Db, userId: string, recipientId: string) 
 
 export function inbox(db: Db, userId: string, noContact: string[], summary = false) {
   return db.collection("conversations").aggregate([
-    { $match: { participantIds: { $all: [userId], $nin: noContact, $size: 2 } } },
+    { $match: { participantIds: { $all: [userId], $nin: noContact } } },
     { $set: {
       pinned: { $in: [{ $literal: userId }, { $ifNull: ["$pinnedBy", []] }] },
       muted: { $in: [{ $literal: userId }, { $ifNull: ["$mutedBy", []] }] },
@@ -55,6 +55,7 @@ export async function presentThreads(db: Db, docs: Document[], userId: string) {
       id: String(doc.id ?? doc._id ?? ""),
       participantIds: list(doc.participantIds),
       participants: Array.isArray(doc.participants) ? doc.participants : [],
+      groupName: doc.groupName,
       pinned: list(doc.pinnedBy).includes(userId),
       muted: list(doc.mutedBy).includes(userId),
       unread: unread.includes(doc.id),

@@ -51,7 +51,10 @@ export async function POST(request: Request) {
     }
     const extras = storyExtras(body, spam);
     if (!extras || spam(text)) return fail("Invalid story.");
-    const fallback = extras.poll?.question || extras.question || extras.style?.stickers.join(" ");
+    const until = extras.style?.countdown;
+    if (until && (Date.parse(until) <= Date.now() || Date.parse(until) > Date.now() + 365 * STORY_TTL_MS))
+      return fail("Choose a future date within one year.");
+    const fallback = extras.poll?.question || extras.question || extras.style?.stickers.join(" ") || (until && "⏳");
     if (!text && !mediaUrl && !media && !fallback) return fail("Add content to your story.");
     const recent = await db.collection(MONGO_COLLECTIONS.stories).countDocuments({
       authorId: session.userId,
@@ -70,6 +73,7 @@ export async function POST(request: Request) {
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + STORY_TTL_MS).toISOString(),
       viewers: [],
+      highlight: body.highlight === true,
     };
     // Older profile highlight renderers only display text and media.
     if (text || (!media && !mediaUrl)) doc.text = text || fallback;

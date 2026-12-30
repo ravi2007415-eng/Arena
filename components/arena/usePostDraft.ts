@@ -9,7 +9,7 @@ function blank(mediaPost: boolean, districtId: string) {
   return {
     mediaPost, districtId, sport: "volleyball" as SportId, matchLevel: "local" as MatchLevel,
     titleEn: "", titleTa: "", contentEn: "", contentTa: "", mediaUrl: "",
-    date: "", time: "", venue: "", tournament: false, feeEn: "", feeTa: "",
+    date: "", time: "", venue: "", tournament: false, feeEn: "", feeTa: "", checkout: "",
     publishTime: null as string | null,
     items: [] as ComposerItem[],
   };

@@ -58,6 +58,7 @@ export function toMessage(row: Row, viewerId: string, parent?: Row) {
   if (row.unsent) return { ...base, text: "", unsent: true, reactions: [] };
   const mine = viewerId === base.senderId;
   const reactions = [
+    ...Object.entries(row.groupReactions ?? {}).map(([id,reaction])=>({mine:id===viewerId,reaction})),
     { mine, reaction: row.senderReaction },
     { mine: !mine, reaction: row.recipientReaction },
   ].filter(item => isReaction(item.reaction));
@@ -69,6 +70,7 @@ export function toMessage(row: Row, viewerId: string, parent?: Row) {
     text: String(row.text ?? ""),
     mediaUrl: row.mediaUrl ? `/api/files/message/${encodeURIComponent(base.id)}` : "",
     video: row.video === true,
+    voice: row.voice === true,
     postId: typeof row.postId === "string" ? row.postId : "",
     read: Array.isArray(row.readBy) && row.readBy.some(id => id !== row.senderId),
     editedAt: row.editedAt,

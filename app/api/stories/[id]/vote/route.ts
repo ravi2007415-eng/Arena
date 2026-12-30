@@ -20,7 +20,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     // One ballot per member and story. Retries are idempotent and a new choice replaces the old one.
     const votes = db.collection<Ballot>("storyVotes");
     const key = { _id: `${id}:${userId}` };
-    await votes.updateOne(key, { $set: { storyId: id, authorId: story.authorId, userId, choice } }, { upsert: true });
+    const ballot = { storyId: id, authorId: story.authorId, userId, choice };
+    await votes.updateOne(key, story.poll.quiz ? { $setOnInsert: ballot } : { $set: ballot }, { upsert: true });
     const [updated] = await withResults(db, [story], userId);
     return ok({ poll: updated.poll });
   });

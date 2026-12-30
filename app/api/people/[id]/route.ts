@@ -38,7 +38,7 @@ export async function GET(request: Request, context: Context) {
       follows.distinct("followerId", { targetId }), follows.distinct("targetId", { followerId: targetId }),
       db.collection("stories").find({ authorId: targetId, highlight: true },
         { projection: { id: 1, authorId: 1, authorName: 1, authorInitials: 1, text: 1, mediaUrl: 1,
-          createdAt: 1, expiresAt: 1, video: 1, highlight: 1, _id: 0 }, limit: 50 }).toArray(),
+          createdAt: 1, expiresAt: 1, video: 1, highlight: 1, style:1, _id: 0 }, limit: 50 }).toArray(),
       db.collection("entries").countDocuments({ userId: targetId, status: "accepted" }),
       me ? db.collection("profiles").findOne({ id: uid }, { projection: { blocked: 1, restricted: 1 } }) : null,
       profilePosts(db, list(profile.pinnedPostIds).slice(0, 3), targetId),

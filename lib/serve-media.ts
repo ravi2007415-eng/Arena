@@ -2,7 +2,7 @@ import { Binary } from "mongodb";
 import { MEDIA_TYPES, mediaRange } from "./post-media";
 
 export function serveMedia(request: Request, media?: { bytes: Binary; mime: string }) {
-  if (!(media?.bytes instanceof Binary) || !MEDIA_TYPES.includes(media.mime)) return new Response(null, { status: 404 });
+  if (!(media?.bytes instanceof Binary) || ![...MEDIA_TYPES,"audio/webm","audio/mp4"].includes(media.mime)) return new Response(null, { status: 404 });
   const bytes = media.bytes.value();
   const headers = new Headers({
     "Accept-Ranges": "bytes", "Content-Type": media.mime, "Cache-Control": "private, no-store",

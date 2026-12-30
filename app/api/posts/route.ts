@@ -11,7 +11,8 @@ import { DISTRICTS } from "@/lib/districts";
 import { audience, fail, spam, text } from "@/lib/community";
 import { notifyCaptionMentions } from "@/lib/mentions";
 import { decodeRanked, position } from "@/lib/discovery";
-import { discoverer, hiddenPosts, latestPage, personalizedPage, recentTrends, searchConditions } from "@/lib/discovery-db";
+import { discoverer, hiddenPosts, latestPage, personalizedPage, preferences, recentTrends, searchConditions } from "@/lib/discovery-db";
+import { checkoutMode } from "@/lib/test-checkout";
 import { publishedPostFilter } from "@/lib/post-id";
 import { validPublishTime } from "@/lib/post-schedule";
 
@@ -59,11 +60,14 @@ export async function GET(request: Request) {
     const parts = token && !ranked ? token.split("|") : [];
     const older = parts.length === 2 ? position(parts[0], parts[1]) : null;
     if (token && !rankedCursor && !older) return fail("Invalid cursor.");
+    const viewer = { userId, access, profile };
+    const trends = discovery && !token && param("discover") === "1";
+    const model = trends ? preferences(db, viewer) : undefined;
     const [{ documents, cursor }, trending] = await Promise.all([
-      ranked ? personalizedPage(db, filter, limit, { userId, access, profile }, rankedCursor)
+      ranked ? personalizedPage(db, filter, limit, viewer, rankedCursor, model)
         : latestPage(db, filter, limit, older),
       // A timeout in the optional trends query must not discard an authorized page.
-      discovery && !token && param("discover") === "1" ? recentTrends(db, filter).catch(() => []) : undefined,
+      trends ? recentTrends(db, filter, model).catch(() => []) : undefined,
     ]);
     const authorIds = [...new Set(documents.map(p => p.authorId))];
     const profiles = authorIds.length ? await db.collection("profiles").find({ id: { $in: authorIds } },
@@ -110,6 +114,11 @@ export async function POST(request: Request) {
   const { body, media, alts } = input;
   const type = body.type ?? "match";
   const mediaKind = media?.mime.startsWith("video/") ? "video" : "image";
+  const amount=body.registrationINR;
+  if(amount!==undefined&&(type!=="match"||body.tournament!==true||typeof amount!=="number"||
+    !Number.isInteger(amount)||amount<50||amount>100000))return fail("Invalid tournament fee.");
+  if(amount && !checkoutMode(request))
+    return fail("Test checkout is not configured.",503);
   if ((type !== "match" && type !== "photo" && type !== "reel") ||
       (type !== "match" && (!media || type !== (mediaKind === "video" ? "reel" : "photo")))) {
     return NextResponse.json({ ok: false, error: "Attach a photo or video for this post." }, { status: 400 });
@@ -170,6 +179,7 @@ export async function POST(request: Request) {
     authorVerified: (await db.collection("profiles").findOne({ id: session.userId }, { projection: { verified: 1 } }))?.verified === true,
     venue: text(body.venue, 160),
     tournament: type === "match" && body.tournament === true,
+    ...(amount && {registrationINR:amount}),
     sport: String(body.sport ?? "other") as SportId,
     matchLevel: String(body.matchLevel ?? "local") as MatchLevel,
     districtId: String(body.districtId ?? ""),
@@ -197,7 +207,7 @@ export async function POST(request: Request) {
     }),
     date: typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : undefined,
     time: typeof body.time === "string" && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined,
-    entryFee: typeof body.entryFeeEn === "string" && body.entryFeeEn.trim()
+    entryFee: amount ? {en:`₹${amount} (test)`,ta:`₹${amount} (சோதனை)`} : typeof body.entryFeeEn === "string" && body.entryFeeEn.trim()
       ? {
           en: body.entryFeeEn.trim(),
           ta: typeof body.entryFeeTa === "string" && body.entryFeeTa.trim()

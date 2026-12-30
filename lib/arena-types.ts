@@ -58,6 +58,7 @@ export interface FeedPost {
   authorAvatar?: string;
   archived?: boolean;
   tournament?: boolean;
+  registrationINR?: number;
   venue?: string;
   views?: number;
   result?: { home: string; away: string; a: number; b: number };

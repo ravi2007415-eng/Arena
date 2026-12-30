@@ -42,7 +42,9 @@ export function StoryComposer({ close, refresh }: { close: () => void; refresh: 
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<{ file: File; preview: string }>();
   const [style, setStyle] = useState<StoryStyle>({ color: "blue", font: "bold", position: "center", stickers: [] });
-  const [kind, setKind] = useState<"none" | "poll" | "question">("none");
+  const [kind, setKind] = useState<"none" | "poll" | "question" | "quiz">("none");
+  const [answer, setAnswer] = useState(0);
+  const [highlight, setHighlight] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [options, setOptions] = useState(["", ""]);
   const [busy, setBusy] = useState(false);
@@ -51,8 +53,8 @@ export function StoryComposer({ close, refresh }: { close: () => void; refresh: 
   const preview = file?.preview || (/^https?:\/\//i.test(url.trim()) ? url.trim() : "");
   const video = file?.file.type.startsWith("video/");
   const validOptions = options.every(s => s.trim()) && new Set(options.map(s => s.trim().normalize().toLowerCase())).size === options.length;
-  const ready = kind === "none" ? !!(text.trim() || url.trim() || file || style.stickers.length) :
-    !!prompt.trim() && (kind !== "poll" || validOptions);
+  const ready = kind === "none" ? !!(text.trim() || url.trim() || file || style.stickers.length || style.countdown) :
+    !!prompt.trim() && (kind === "question" || validOptions);
   const title = mode === "archive" ? (ta ? "காப்பகம்" : "Archive") : (ta ? "ஸ்டோரி பகிர்" : "Share a story");
 
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.preview); }, [file]);
@@ -71,7 +73,7 @@ export function StoryComposer({ close, refresh }: { close: () => void; refresh: 
     setError("");
     const fields = {
       text: text.trim(), mediaUrl: file ? undefined : url.trim(), style,
-      poll: kind === "poll" ? { question: prompt, options } : undefined,
+      highlight, poll: kind === "poll" || kind === "quiz" ? { question: prompt, options, answer: kind === "quiz" ? answer : undefined } : undefined,
       question: kind === "question" ? prompt : undefined,
     };
     try {
@@ -155,25 +157,36 @@ export function StoryComposer({ close, refresh }: { close: () => void; refresh: 
               })}
             </div>
             <div className="arena-row">
-              {(["poll", "question"] as const).map(k => <button type="button" key={k} aria-pressed={kind === k}
+              {(["poll", "question", "quiz"] as const).map(k => <button type="button" key={k} aria-pressed={kind === k}
                 className="arena-btn flex-1 aria-pressed:bg-action aria-pressed:text-white" onClick={() => setKind(kind === k ? "none" : k)}>
-                {k === "poll" ? (ta ? "வாக்கெடுப்பு" : "Poll") : (ta ? "கேள்வி" : "Question")}
+                {k === "quiz" ? (ta ? "வினாடி வினா" : "Quiz") : k === "poll" ? (ta ? "வாக்கெடுப்பு" : "Poll") : (ta ? "கேள்வி" : "Question")}
               </button>)}
             </div>
             {kind !== "none" && <label className="block">{ta ? "கேள்வியைக் கேளுங்கள்" : "Ask a question"}
               <input required className="arena-field" maxLength={120} value={prompt} onChange={e => setPrompt(e.target.value)} />
             </label>}
             {kind === "question" && <p className="text-muted">{ta ? "பதில்கள் தனிச் செய்திகளாக வரும்." : "Answers arrive in your private messages."}</p>}
-            {kind === "poll" && <>
+            {(kind === "poll" || kind === "quiz") && <>
               {options.map((option, i) => <div key={i} className="flex items-center gap-1">
                 <input required className="arena-field" maxLength={40} value={option} onChange={e => setOptions(options.map((v, j) => i === j ? e.target.value : v))}
                   placeholder={`${ta ? "விருப்பம்" : "Option"} ${i + 1}`} aria-label={`${ta ? "விருப்பம்" : "Option"} ${i + 1}`} />
                 {i >= 2 && <button type="button" className="arena-btn" aria-label={ta ? "விருப்பத்தை நீக்கு" : "Remove option"}
-                  onClick={() => setOptions(options.filter((_, j) => i !== j))}><X size={16} /></button>}
+                  onClick={() => { setAnswer(0); setOptions(options.filter((_, j) => i !== j)); }}><X size={16} /></button>}
               </div>)}
               {options.length < 4 && <button type="button" className="arena-btn" onClick={() => setOptions([...options, ""])}>{ta ? "விருப்பம் சேர்" : "Add option"}</button>}
+              {kind === "quiz" && <label className="block">{ta ? "சரியான பதில்" : "Correct answer"}
+                <select className="arena-field" value={answer} onChange={e=>setAnswer(+e.target.value)}>
+                  {options.map((o,i)=><option key={i} value={i}>{i+1}. {o}</option>)}
+                </select></label>}
               {!validOptions && options.every(o => o.trim()) && <p role="alert">{ta ? "வெவ்வேறு விருப்பங்களைத் தரவும்." : "Use different options."}</p>}
             </>}
+            <label className="block">{ta ? "கவுண்டவுன் · உள்ளூர் நேரம்" : "Countdown · local time"}
+              <input className="arena-field min-w-0" type="datetime-local" onChange={e=>{
+                const date = new Date(e.target.value);
+                setStyle({...style,countdown:Number.isFinite(+date) ? date.toISOString() : undefined});
+              }}/></label>
+            <label className="arena-row"><input type="checkbox" checked={highlight} onChange={e=>setHighlight(e.target.checked)}/>
+              {ta ? "சிறப்புத் தொகுப்பில் சேர்" : "Keep in profile highlights"}</label>
           </fieldset>
           {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
           <button type="submit" disabled={!ready || busy || (!!preview && preview === badImage)}

@@ -93,6 +93,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
         publishAt,
         venue: draft.venue,
         tournament: !draft.mediaPost && draft.tournament,
+        registrationINR: !draft.mediaPost && draft.tournament && draft.checkout ? Number(draft.checkout) : undefined,
         type,
         titleEn: draft.titleEn.trim(),
         titleTa: draft.titleTa.trim() || undefined,
@@ -328,6 +329,9 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
             <input value={draft.venue} onChange={event => update({ venue: event.target.value })} maxLength={160} className="arena-field" /></label>
           <label className="arena-row min-h-11"><input type="checkbox" checked={draft.tournament} onChange={event => update({ tournament: event.target.checked })} />
             {ta ? "தொடர் போட்டி · அணிப் பதிவு" : "Tournament · Team applications"}</label>
+          {draft.tournament&&<label className="block">{ta?"சோதனைப் பதிவுக் கட்டணம் (₹) · விருப்பம்":"Test checkout amount (₹) · optional"}
+            <input className="arena-field" type="number" min={50} max={100000} value={draft.checkout??""} onChange={e=>update({checkout:e.target.value})}/>
+            <span className="text-xs text-muted">{ta?"சோதனை மட்டும். பணம் வசூலிக்கப்படாது.":"Test mode only. No money is collected."}</span></label>}
         </div>}
         <div className="space-y-2 text-sm">
           <label className="arena-row min-h-11 font-medium">

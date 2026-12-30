@@ -15,7 +15,7 @@ export async function GET(request: Request, context: Context) {
     if (!access) return fail("Conversation not found.", 404);
     return ok({
       data: await readMessages(db, id, userId),
-      conversation: { id, participants: access.thread.participants ?? [],
+      conversation: { id, groupName: access.thread.groupName, participants: access.thread.participants ?? [],
         pinned: list(access.thread.pinnedBy).includes(userId), muted: list(access.thread.mutedBy).includes(userId) },
       typing: access.thread.typingBy !== userId && access.thread.typingUntil > Date.now(),
     });
@@ -27,8 +27,8 @@ export async function POST(request: Request, context: Context) {
     const { id } = await context.params;
     const access = await conversationFor(db, id, userId);
     if (!access) return fail("Conversation not found.", 404);
-    const { recipientId } = access;
-    const input = await readPostInput(request);
+    const { recipients } = access;
+    const input = await readPostInput(request, { voice:true });
     if (input instanceof Response) return input;
     const { body, media } = input;
     const postId = field(body.postId);
@@ -44,10 +44,12 @@ export async function POST(request: Request, context: Context) {
       createdAt: { $gt: new Date(Date.now() - 60000).toISOString() },
     });
     if (recent >= 40) return fail("You are sending messages too quickly.", 429);
-    const denied = await contactError(db, userId, recipientId);
-    if (denied) return denied;
-    if (postId && (!await visiblePost(db, postId, userId) || !await visiblePost(db, postId, recipientId)))
-      return fail("Post unavailable.", 403);
+    if (postId && !await visiblePost(db, postId, userId)) return fail("Post unavailable.", 403);
+    for (const id of recipients) {
+      const denied = await contactError(db,userId,id);
+      if (denied) return denied;
+      if (postId && !await visiblePost(db,postId,id)) return fail("Post unavailable.",403);
+    }
 
     const parent = replyToId ? await messages.findOne(
       { conversationId: id, id: replyToId, unsent: { $ne: true } }, { projection: { media: 0 } }
@@ -56,17 +58,17 @@ export async function POST(request: Request, context: Context) {
     const messageId = randomUUID();
     const now = new Date().toISOString();
     const message = {
-      id: messageId, conversationId: id, recipientId,
+      id: messageId, conversationId: id, recipientId: access.thread.groupName ? recipients : recipients[0],
       senderId: userId, senderName: displayName,
       senderInitials: displayName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "AR",
-      ...(media ? { media, video: media.mime.startsWith("video/"), mediaUrl: `/api/files/message/${messageId}` } : {}),
+      ...(media ? { media, video: media.mime.startsWith("video/"), voice:media.mime.startsWith("audio/"), mediaUrl: `/api/files/message/${messageId}` } : {}),
       ...(postId ? { postId } : {}),
       ...(replyToId ? { replyToId } : {}),
       text, readBy: [userId], createdAt: now,
     };
     await messages.insertOne(message);
     const updated = await db.collection("conversations").findOneAndUpdate(
-      { _id: access.thread._id, participantIds: { $all: [userId, recipientId] } },
+      { _id: access.thread._id, participantIds: access.thread.participantIds },
       { $set: { lastMessageId: messageId, lastMessageAt: now, typingUntil: 0 }, $unset: { lastMessage: "" } },
       { returnDocument: "after", projection: { mutedBy: 1 } }
     );
@@ -74,7 +76,7 @@ export async function POST(request: Request, context: Context) {
       await messages.deleteOne({ conversationId: id, id: messageId, senderId: userId });
       return fail("Conversation unavailable.", 404);
     }
-    if (!list(updated.mutedBy).includes(recipientId)) await sendPush(db, recipientId, "messages", id);
+    await Promise.all(recipients.filter(pid=>!list(updated.mutedBy).includes(pid)).map(pid=>sendPush(db,pid,"messages",id)));
     return Response.json({ ok: true, data: toMessage(message, userId, parent ?? undefined) }, { status: 201 });
   });
 }
@@ -93,9 +95,9 @@ export async function PATCH(request: Request, context: Context) {
     if (!action) return fail("Invalid conversation action.");
     const access = await conversationFor(db, id, userId);
     if (!access) return fail("Conversation unavailable.", 404);
-    const { thread, recipientId } = access;
+    const { thread, recipients } = access;
     const threads = db.collection("conversations");
-    const scope = { _id: thread._id, participantIds: { $all: [userId, recipientId] } };
+    const scope = { _id: thread._id, participantIds: thread.participantIds };
     if (action.action === "mute" || action.action === "pin") {
       const update = (action.action === "pin"
         ? action.value ? { $addToSet: { pinnedBy: userId } } : { $pull: { pinnedBy: userId } }
@@ -105,8 +107,10 @@ export async function PATCH(request: Request, context: Context) {
         : fail("Conversation unavailable.", 404);
     }
     if (action.action !== "unsend") {
-      const denied = await contactError(db, userId, recipientId);
-      if (denied) return denied;
+      for (const pid of recipients) {
+        const denied = await contactError(db, userId, pid);
+        if (denied) return denied;
+      }
     }
     if (action.action === "typing") {
       await threads.updateOne(scope, { $set: { typingBy: userId, typingUntil: Date.now() + 4000 } });
@@ -122,17 +126,17 @@ export async function PATCH(request: Request, context: Context) {
     if (!mine && action.action !== "react") return fail("Only the sender can change this message.", 403);
     // Each participant owns a separate field, so simultaneous reactions cannot
     // overwrite each other. A tombstone preserves ordering and the send limit.
-    const slot = mine ? "senderReaction" : "recipientReaction";
+    const slot = thread.groupName ? `groupReactions.${userId}` : mine ? "senderReaction" : "recipientReaction";
     const change = action.action === "react"
       ? action.reaction ? { $set: { [slot]: action.reaction } } : { $unset: { [slot]: "" as const } }
       : action.action === "edit"
         ? { $set: { text: action.text, editedAt: new Date().toISOString() } }
         : { $set: { unsent: true }, $unset: {
           text: "", media: "", mediaUrl: "", video: "", postId: "", replyToId: "", editedAt: "",
-          senderReaction: "", recipientReaction: "", recipientId: "", readBy: "",
+          senderReaction: "", recipientReaction: "", groupReactions:"", recipientId: "", readBy: "", voice:"",
         } as const };
     const result = await messages.updateOne({
-      ...filter, _id: message._id, senderId: mine ? userId : recipientId,
+      ...filter, _id: message._id, senderId: message.senderId,
     }, change);
     if (!result.matchedCount) return fail("Message unavailable.", 404);
     // Migrate a legacy cached preview only if no newer send has replaced it.
