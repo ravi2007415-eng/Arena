@@ -7,7 +7,7 @@ import {
   verifyPassword,
 } from "@/lib/auth-session";
 import type { UserRole } from "@/lib/arena-types";
-import { normalizeEmail, PROFILE_EMAIL_COLLATION } from "@/lib/auth-identifiers";
+import { normalizeEmail, normalizePhone, PROFILE_EMAIL_COLLATION } from "@/lib/auth-identifiers";
 import { areProfileIdentifierIndexesReady, getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 
 function unavailable() {
@@ -53,9 +53,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const profile = await db
-      .collection(MONGO_COLLECTIONS.profiles)
-      .findOne({ email }, { collation: PROFILE_EMAIL_COLLATION });
+    const profiles = db.collection(MONGO_COLLECTIONS.profiles);
+    const phone = /^\+?[\d ()-]+$/.test(email) ? normalizePhone(email) : null;
+    const username = email.replace(/^@/, "");
+    // An explicit @ also disambiguates numeric handles from phone numbers.
+    const profile = phone ? await profiles.findOne({ phone })
+      : /^[a-z0-9_]{3,24}$/.test(username) ? await profiles.findOne({ username })
+      : await profiles.findOne({ email }, { collation: PROFILE_EMAIL_COLLATION });
     if (
       !profile ||
       profile.suspended === true || profile.deleting === true ||
@@ -63,7 +67,7 @@ export async function POST(request: Request) {
       !verifyPassword(password, profile.passwordHash)
     ) {
       return NextResponse.json(
-        { ok: false, error: "Invalid email or password." },
+        { ok: false, error: "Invalid sign-in details." },
         { status: 401 }
       );
     }

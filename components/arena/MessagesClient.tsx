@@ -6,7 +6,8 @@ import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { upload } from "./community-client";
+import { upload, useResource } from "./community-client";
+import { Sheet } from "./Sheet";
 import { MEDIA_TYPES } from "@/lib/post-media";
 import { isMessageId, messagePreview, REACTIONS, type ThreadAction } from "@/lib/message-actions";
 
@@ -104,7 +105,9 @@ function Inbox({ activeId }: { activeId: string | null }) {
   const pending = useRef(false);
   const [newOpen, setNewOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [results, setResults] = useState<SearchUser[]>([]);
+  const people = useResource<{ data: SearchUser[] }>(newOpen && search.trim().length >= 2
+    ? `/api/users/search?q=${encodeURIComponent(search.trim())}` : "", 350);
+  const results = people.data?.data ?? [];
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const loadConversations = () => {
@@ -292,23 +295,6 @@ function Inbox({ activeId }: { activeId: string | null }) {
     if (list) list.scrollTop = list.scrollHeight;
   }, [latestId]);
 
-  useEffect(() => {
-    if (!newOpen) return;
-    const query = search.trim();
-    if (query.length < 2) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void fetch(`/api/users/search?q=${encodeURIComponent(query)}`, { cache: "no-store", signal: controller.signal })
-        .then(async (response) => {
-          if (!response.ok) return;
-          const payload = (await response.json()) as { data?: SearchUser[] };
-          setResults(Array.isArray(payload.data) ? payload.data : []);
-        })
-        .catch(() => undefined);
-    }, 350);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [search, newOpen]);
-
   const activeConversation = conversations.find((conversation) => conversation.id === activeId) ?? threadInfo;
   const otherParticipant = activeConversation?.participants.find((participant) => participant.id !== currentUser?.id)
     ?? activeConversation?.participants[0];
@@ -438,7 +424,6 @@ function Inbox({ activeId }: { activeId: string | null }) {
       setConversations((list) => list.some((item) => item.id === conversation.id) ? list : [conversation, ...list]);
       setNewOpen(false);
       setSearch("");
-      setResults([]);
       openConversation(conversation.id);
     } catch {
       showToast({ title: t("common.tryAgain"), variant: "error" });
@@ -446,7 +431,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
   };
 
   return (
-    <section className="flex min-h-[70dvh] flex-col" aria-labelledby="messages-title">
+    <section className={`flex flex-col ${activeId ? "h-[calc(100dvh-7rem-env(safe-area-inset-bottom))] min-h-80 lg:h-dvh" : "min-h-[70dvh]"}`} aria-labelledby="messages-title">
       {activeId ? (
         <>
           <header className="flex min-h-14 items-center gap-1 border-b border-line px-1">
@@ -493,7 +478,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
           {threadError && <button className="min-h-11 text-sm text-link" onClick={() => refreshThread.current()}>
             {ta ? "ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்." : "Could not load. Please try again."}
           </button>}
-          <div ref={listRef} className="max-h-[58dvh] min-h-[40dvh] flex-1 space-y-2 overflow-y-auto px-3 py-3">
+          <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3">
             {threadLoading ? <p role="status" className="py-10 text-center text-sm text-muted">{ta ? "ஏற்றுகிறது…" : "Loading…"}</p> :
             messages.length === 0 ? (
               <p className="py-10 text-center text-sm text-[var(--muted)]">
@@ -687,8 +672,8 @@ function Inbox({ activeId }: { activeId: string | null }) {
       )}
 
       {newOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[#17191B]/65" onMouseDown={() => setNewOpen(false)}>
-          <div onMouseDown={(event) => event.stopPropagation()} className="max-h-[80dvh] w-full max-w-[470px] overflow-y-auto border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
+        <Sheet title={ta ? "புதிய செய்தி" : "New message"} close={() => setNewOpen(false)}>
+          <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
             <div className="mx-auto mb-3 h-1 w-10 bg-[var(--border)]" />
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold">{ta ? "புதிய செய்தி" : "New message"}</h2>
@@ -699,6 +684,7 @@ function Inbox({ activeId }: { activeId: string | null }) {
             <input
               autoFocus
               value={search}
+              maxLength={64}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={ta ? "பெயரைத் தேடு..." : "Search by name..."}
               aria-label={ta ? "பயனரைத் தேடு" : "Search people"}
@@ -718,14 +704,16 @@ function Inbox({ activeId }: { activeId: string | null }) {
                   </button>
                 </li>
               ))}
-              {search.trim().length >= 2 && results.length === 0 && (
+              {people.error ? <li><button type="button" className="arena-btn mt-3" onClick={people.refresh}>{t("common.tryAgain")}</button></li>
+                : people.loading ? <li role="status" className="py-4 text-sm text-muted">{ta ? "தேடுகிறது…" : "Searching…"}</li>
+                : search.trim().length >= 2 && results.length === 0 && (
                 <li className="py-6 text-center text-sm text-[var(--muted)]">
                   {ta ? "யாரும் கிடைக்கவில்லை." : "No people found."}
                 </li>
               )}
             </ul>
           </div>
-        </div>
+        </Sheet>
       )}
     </section>
   );

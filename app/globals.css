@@ -197,6 +197,9 @@ h1, h2, h3, h4 {
   }
   .arena-btn:active { transform: scale(.97); }
   .arena-btn:disabled { opacity: .55; }
+  .library-tabs .arena-btn[aria-pressed="true"] {
+    background: var(--foreground); color: var(--background); border-color: var(--foreground);
+  }
   .arena-field {
     display: block; min-height: 44px; width: 100%; min-width: 0; margin-block: .3rem;
     background: var(--background); border: 1px solid var(--border); padding: .6rem .8rem;

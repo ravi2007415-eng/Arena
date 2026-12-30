@@ -33,6 +33,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<ActivityBadges>(EMPTY_BADGES);
   const [pull, setPull] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const transitionLogo = useRef<HTMLDivElement>(null);
+  const prevPathRef = useRef(pathname);
+
+  useEffect(() => {
+    if (prevPathRef.current === pathname) return;
+    prevPathRef.current = pathname;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = transitionLogo.current?.animate(
+      [{ opacity: 1, visibility: "visible" }, { opacity: 0, visibility: "visible" }],
+      { duration: 300, easing: "ease-out" });
+    return () => animation?.cancel();
+  }, [pathname]);
 
   // Unread badges + reminder delivery + push re-attachment for the signed-in account.
   const signedIn = !!currentUser;
@@ -261,7 +273,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {locale === "ta" ? "புதுப்பி" : "Refresh"}
         </button>
-        <div className={`mx-auto w-full ${path === "/" ? "max-w-[900px]" : path === "/messages" ? "max-w-[960px]" : ["/explore","/sports","/profile","/admin"].includes(path) ? "max-w-[680px]" : "max-w-[470px]"}`}>
+        <div className={`mx-auto w-full ${path === "/" ? "max-w-[900px]" : path === "/messages" ? "max-w-[960px]" : path === "/profile" && !currentUser ? "max-w-6xl" : ["/explore","/sports","/profile","/admin"].includes(path) ? "max-w-[680px]" : "max-w-[470px]"}`}>
           {children}
         </div>
       </main>
@@ -302,6 +314,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </dialog>
+        <div ref={transitionLogo}
+          aria-hidden="true"
+          className="pointer-events-none invisible fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md"
+        >
+          <div className="flex flex-col items-center gap-3 rounded-3xl bg-black/40 p-6 shadow-2xl ring-1 ring-white/10">
+            <ArenaLogo className="h-16 w-16" />
+          </div>
+        </div>
       <ToastContainer />
     </div>
   );

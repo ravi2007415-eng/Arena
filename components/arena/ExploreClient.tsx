@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Compass, RefreshCw, Search } from "lucide-react";
@@ -38,21 +38,6 @@ function ExploreView({ initialQuery }: { initialQuery: string }) {
       : `/api/users/search?q=${encodeURIComponent(trimmed.replace(/^@/, ""))}`
     : "";
 
-  const filtered = useMemo(() => {
-    const needle = trimmed.toLowerCase();
-    if (!needle) return posts;
-    return posts.filter((post) => {
-      const haystack = [
-        post.title?.en, post.title?.ta,
-        post.content?.en, post.content?.ta,
-        post.authorName?.en, post.authorName?.ta,
-        post.sport, t(`sports.${post.sport}`), post.districtId, post.venue,
-        pickLocalized(districts.find(d => d.id === post.districtId)?.name, locale),
-      ].filter(Boolean).join(" ").toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [posts, trimmed, t, districts, locale]);
-
   return (
     <section className="px-3 py-5 sm:px-0" aria-labelledby="explore-title">
       <h1 id="explore-title" className="px-1 text-xl font-semibold">
@@ -79,7 +64,7 @@ function ExploreView({ initialQuery }: { initialQuery: string }) {
 
       {peopleUrl && <section className="my-4" aria-label={ta ? "நபர்கள்" : "People"}>
         <h2 className="mb-1 text-xs font-bold tracking-wide text-muted uppercase">{ta ? "நபர்கள்" : "People"}</h2>
-        <PeopleResults url={peopleUrl} preview={false} more={() => undefined} />
+        <PeopleResults key={peopleUrl} url={peopleUrl} preview={false} more={() => undefined} />
       </section>}
 
       {loading ? (
@@ -88,9 +73,9 @@ function ExploreView({ initialQuery }: { initialQuery: string }) {
             <div key={item} className="aspect-square animate-pulse bg-[var(--surface-elevated)]" />
           ))}
         </div>
-      ) : filtered.length > 0 ? (
+      ) : posts.length > 0 ? (
         <div className="mt-3 grid grid-cols-3 gap-1">
-          {filtered.map((post) => (
+          {posts.map((post) => (
             <Link
               key={post.id}
               href={`/${locale}/post/${post.id}`}
@@ -122,7 +107,7 @@ function ExploreView({ initialQuery }: { initialQuery: string }) {
           )}
         </div>
       )}
-      {filtered.length > 0 && loadError && <button className="arena-btn mt-3 w-full" onClick={loadPosts}>{t("common.tryAgain")}</button>}
+      {posts.length > 0 && loadError && <button className="arena-btn mt-3 w-full" onClick={loadPosts}>{t("common.tryAgain")}</button>}
       <div ref={end} />
     </section>
   );

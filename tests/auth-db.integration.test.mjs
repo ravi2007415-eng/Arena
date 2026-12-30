@@ -190,6 +190,7 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
         password,
         displayName: "Arena Isolated Test",
         phone,
+        username: "Arena_Tester",
         role: "admin",
         verified: true,
       }),
@@ -208,6 +209,20 @@ test("Mongo-backed signup, login, logout, duplicate prevention, restart persiste
     assert.equal(stored?.role, "admin");
     assert.equal(stored?.verified, false);
     assert.equal(stored?.email, email.toLowerCase());
+    assert.equal(stored?.username, "arena_tester");
+    for (const identifier of [phone, "arena_tester", "@ARENA_TESTER"]) {
+      const signIn = await fetch(`${app.baseUrl}/api/auth/login`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: identifier, password }),
+      });
+      assert.equal(signIn.status, 200);
+      assert.equal((await signIn.json()).user.userId, userId);
+    }
+    const duplicateName = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: `duplicate-${randomUUID()}@example.test`, username: "ARENA_TESTER", password }),
+    });
+    assert.equal(duplicateName.status, 409);
 
     const currentUserResponse = await fetch(`${app.baseUrl}/api/auth/me`, {
       headers: { Cookie: cookie },

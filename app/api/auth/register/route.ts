@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     password?: string;
     displayName?: string;
     phone?: string;
+    username?: string;
   } | null;
 
   if (typeof body?.email !== "string" || typeof body.password !== "string" ||
@@ -38,6 +39,10 @@ export async function POST(request: Request) {
   const displayName = (body?.displayName ?? "").trim() || email.split("@")[0];
   const rawPhone = (body?.phone ?? "").trim();
   const phone = normalizePhone(rawPhone);
+  const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+  if (body.username !== undefined && !/^[a-z0-9_]{3,24}$/.test(username)) {
+    return NextResponse.json({ ok: false, error: "Username: 3–24 letters, numbers or underscores." }, { status: 400 });
+  }
 
   if (!isValidEmail(email) || password.length < MIN_PASSWORD_LENGTH) {
     return NextResponse.json(
@@ -93,7 +98,7 @@ export async function POST(request: Request) {
     const createdAt = new Date().toISOString();
     const account = {
       id: userId,
-      username: `player_${userId.slice(0, 12).replace("-", "")}`,
+      username: username || `player_${userId.slice(0, 12).replace("-", "")}`,
       email,
       displayName,
       phone: phone ?? "",
@@ -120,7 +125,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (isMongoDuplicateKeyError(error)) {
       return NextResponse.json(
-        { ok: false, error: "An account with that email or phone already exists." },
+        { ok: false, error: "That email, phone number or username is already in use." },
         { status: 409 }
       );
     }
