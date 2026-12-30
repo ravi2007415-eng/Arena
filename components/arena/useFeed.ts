@@ -12,6 +12,7 @@ interface Page {
   cursor?: string | null;
   trending?: Trend[];
   error?: boolean;
+  retrying?: boolean;
 }
 
 // Mount once per view that renders the post menu (including a standalone detail page).
@@ -98,6 +99,7 @@ export function useFeed(type: "feed" | "reels" = "feed", params = "", following?
       active?.abort();
       const controller = new AbortController();
       active = controller;
+      setState(prev => prev?.key === key && prev.error ? { ...prev, retrying: true } : prev);
       try {
         const response = await fetch(url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""), {
           cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]),
@@ -116,7 +118,7 @@ export function useFeed(type: "feed" | "reels" = "feed", params = "", following?
         });
       } catch {
         if (!controller.signal.aborted) setState(prev => prev?.key === key
-          ? { ...prev, cursor, error: true }
+          ? { ...prev, cursor, error: true, retrying: false }
           : { key, data: [], error: true });
       } finally {
         if (active === controller) active = undefined;
@@ -151,6 +153,6 @@ export function useFeed(type: "feed" | "reels" = "feed", params = "", following?
   }, [page, key, enabled]);
   return {
     posts: enabled && page ? page.data.filter(post => !hidden.includes(post.id)) : [],
-    trending: page?.trending ?? [], loading: enabled && !page, loadError: page?.error, loadPosts, end,
+    trending: page?.trending ?? [], loading: enabled && !page, loadError: page?.error, retrying: page?.retrying, loadPosts, end,
   };
 }

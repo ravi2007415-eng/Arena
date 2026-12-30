@@ -21,9 +21,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!post || !post.authorId) return missing();
     const session = await getSessionUser(request);
     if (session?.userId !== post.authorId) {
-      if (post.archived || post.isDraft || (post.publishAt && Date.parse(post.publishAt) > Date.now()) ||
+      const scheduled = post.publishAt && Date.parse(post.publishAt) > Date.now();
+      if (post.archived || post.isDraft ||
           (post.approved !== true ? !canAccessAdmin(session?.role) :
-        (await audience(db, session?.userId)).hidden.includes(post.authorId))) return missing();
+        scheduled || (await audience(db, session?.userId)).hidden.includes(post.authorId))) return missing();
     }
     return serveMedia(request, index ? post.media?.attachments?.[0] : post.media);
   } catch {

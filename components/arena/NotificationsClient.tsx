@@ -125,7 +125,7 @@ export function NotificationsClient() {
     if (item.type === "comment") return ta ? "உங்கள் பதிவில் கமெண்ட் செய்தார்" : "commented on your post";
     if (item.type === "reminder") return ta ? "நினைவூட்டல்: நீங்கள் பதிவு செய்த போட்டி விரைவில் தொடங்குகிறது" : "reminder: a match you registered for starts soon";
     if (item.type === "mention") return ta ? "உங்களைக் குறிப்பிட்டார்" : "mentioned you";
-    if (item.type === "registration") return ta ? "உங்கள் போட்டிக்குப் பதிவு செய்தார்" : "registered for your match";
+    if (item.type === "registration") return ta ? "போட்டிப் பதிவைப் புதுப்பித்தார்" : "updated a match registration";
     if (item.type === "team") return ta ? "அணி தொடர்பான புதுப்பிப்பு" : "sent a team update";
     if (item.type === "result") return ta ? "போட்டி முடிவைப் பதிவிட்டார்" : "posted a match result";
     if (item.type === "live") return ta ? "நேரலை புள்ளிவிவரத்தைத் தொடங்கினார்" : "started live scoring";
@@ -147,8 +147,8 @@ export function NotificationsClient() {
 
   const groups = useMemo(() => {
     const labels = {
-      today: ta ? "இன்று" : "Today",
-      week: ta ? "இந்த வாரம்" : "This week",
+      today: ta ? "கடந்த 24 மணி நேரம்" : "Last 24 hours",
+      week: ta ? "கடந்த 7 நாட்கள்" : "Last 7 days",
       earlier: ta ? "முன்பு" : "Earlier",
     } as const;
     const out: { id: string; label: string; rows: NotificationItem[] }[] = [];
@@ -249,7 +249,7 @@ export function NotificationsClient() {
                   return (
                     <li key={item.id}>
                       <Link
-                        href={item.postId ? `/${locale}/post/${item.postId}` : `/${locale}/u/${encodeURIComponent(item.actorId)}`}
+                        href={item.postId ? `/${locale}/post/${item.postId}` : item.type === "team" ? `/${locale}/sports` : `/${locale}/u/${encodeURIComponent(item.actorId)}`}
                         onClick={() => { if (!item.read) void markRead(item.id); }}
                         className={`flex items-center gap-3 py-3 ${item.read ? "" : "bg-[var(--surface)]"}`}
                       >

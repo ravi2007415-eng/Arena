@@ -65,7 +65,7 @@ body:has([aria-modal="true"], dialog[open]) { overflow: hidden; }
   padding: 2.5px;
 }
 .story-ring > * { border: 2.5px solid var(--background); }
-.story-ring[aria-pressed="true"] { background: var(--link); }
+button[aria-pressed="true"] > .story-ring { background: var(--link); }
 .brand-name { font: italic 700 32px/1 var(--font-heading), sans-serif; letter-spacing: -.07em; }
 .nav-item {
   display: flex;
@@ -82,6 +82,13 @@ body:has([aria-modal="true"], dialog[open]) { overflow: hidden; }
 .nav-item svg { flex-shrink: 0; stroke-width: 1.85; }
 .nav-item[aria-current] svg { stroke-width: 2.7; }
 .nav-item:hover svg { scale: 1.05; }
+@media (max-height: 710px) {
+  .arena-sidebar { padding-block: 16px; }
+  .arena-sidebar > div:first-child { margin-bottom: 16px; }
+  .arena-sidebar > div:last-child { padding-top: 12px; }
+  .arena-sidebar .nav-item { min-height: 44px; padding-block: 8px; }
+  .arena-sidebar nav .nav-item { margin-block: 0 3px; }
+}
 .feed-tab {
   min-height: 48px;
   color: var(--muted);

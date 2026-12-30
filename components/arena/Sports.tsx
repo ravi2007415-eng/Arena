@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CalendarDays, MapPin, Radio, Trophy, Users } from "lucide-react";
 import type { FeedPost } from "@/lib/arena-types";
@@ -37,10 +37,23 @@ interface League {
 
 function useSports(postId?: string) {
   const { currentUser } = useArena();
-  const { data, refresh, error } = useResource<League>(
+  const { data, refresh, error, loading } = useResource<League>(
     currentUser ? `/api/sports${postId ? `?postId=${encodeURIComponent(postId)}` : ""}` : "",
   );
   const { ta, locale, run, busy, t } = useAction();
+  // Keep spectators in sync without interrupting an organizer's score entry.
+  useEffect(() => {
+    if (!data || busy || loading || (postId && (data.canScore || data.matches[0]?.result))) return;
+    const update = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) refresh();
+    };
+    const timer = window.setInterval(update, postId ? 15000 : 60000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [data, postId, busy, loading, refresh]);
   const send = (action: string, fields: object = {}) => run(async () => {
     await write("/api/sports", { action, postId, ...fields });
     refresh();
@@ -73,7 +86,7 @@ function TeamCard({ team, currentUser, busy, send, ta, locale, t }: {
         <p className="text-xs text-muted">
           {t(`sports.${team.sport}`)}
           {districtName ? ` · ${districtName}` : ""}
-          {team.captain ? ` · ${ta ? "கேப்டன்" : "Captain"} ${team.captain.displayName}` : ""}
+          {team.captain && !team.mine ? ` · ${ta ? "கேப்டன்" : "Captain"} ${team.captain.displayName}` : ""}
         </p>
       </div>
       <span className="arena-row shrink-0 text-muted"><Users size={16} />{team.size}</span>
@@ -92,6 +105,7 @@ function TeamCard({ team, currentUser, busy, send, ta, locale, t }: {
       </div>)}
       {members.map(person => <div className="arena-row border-t border-line pt-1" key={`member-${person.id}`}>
         <PersonLink person={person} />
+        {person.id === team.captain?.id && <span className="text-xs text-muted">{ta ? "கேப்டன்" : "Captain"}</span>}
         {person.id !== currentUser?.id && <button type="button" className="arena-btn shrink-0 text-danger" disabled={busy}
           onClick={() => void act("remove", person.id)}>{ta ? "நீக்கு" : "Remove"}</button>}
       </div>)}
@@ -158,12 +172,12 @@ export function MatchActions({ post }: { post: FeedPost }) {
       {live && <Scoreboard live score={live} />}
       {result && <Scoreboard score={result} />}
 
-      {open && <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {myEntry ? <>
           <strong>{statusLabel(myEntry.status, ta)}</strong>
-          <button type="button" className="arena-btn" disabled={busy}
-            onClick={() => void send("withdraw", { teamId: myEntry.teamId })}>{ta ? "விலகு" : "Withdraw"}</button>
-        </> : !post.tournament ? (
+          {open && <button type="button" className="arena-btn" disabled={busy}
+            onClick={() => void send("withdraw", { teamId: myEntry.teamId })}>{ta ? "விலகு" : "Withdraw"}</button>}
+        </> : !open || match?.canInteract === false ? null : !post.tournament ? (
           <button type="button" className="arena-btn bg-action text-white" disabled={busy}
             onClick={() => void send("join")}>{ta ? "போட்டியில் சேர்" : "Join match"}</button>
         ) : teams.length ? teams.map(team =>
@@ -173,23 +187,25 @@ export function MatchActions({ post }: { post: FeedPost }) {
           </button>) : (
           <Link className="arena-btn" href={`/${locale}/sports`}>{ta ? "அணியை உருவாக்கு" : "Create a team to apply"}</Link>
         )}
-        {!result && <button type="button" className="arena-btn" aria-pressed={!!data.watching} disabled={busy}
+        {(data.watching || (!result && match?.canInteract !== false)) && <button type="button" className="arena-btn" aria-pressed={!!data.watching} disabled={busy}
           onClick={() => void send(data.watching ? "unwatch" : "watch")}>
           <Radio size={16} />{data.watching ? (ta ? "நேரலை அறிவிப்பு ஆன்" : "Live updates on") : (ta ? "நேரலை அறிவிப்பு" : "Live updates")}
         </button>}
-        {post.date && (data.reminder || canRemind) && <button type="button" className="arena-btn" disabled={busy}
+        {post.date && !live && !result && (data.reminder || (canRemind && match?.canInteract !== false)) && <button type="button" className="arena-btn" disabled={busy}
           onClick={() => void send(data.reminder ? "cancel" : "remind")}>
           <Bell size={16} />{data.reminder
             ? (ta ? "நினைவூட்டலை ரத்து செய்" : "Cancel reminder")
             : (ta ? "ஒரு மணி நேரம் முன் நினைவூட்டு" : "Remind me 1h before")}
         </button>}
-      </div>}
+      </div>
       {!result && !live && !open && <p className="text-muted">{ta ? "பதிவு முடிந்தது" : "Registration closed"}</p>}
 
       {open && post.date && !data.reminder && !canRemind && <p className="text-xs text-muted">
         {ta ? "நினைவூட்டல் காலம் முடிந்துவிட்டது." : "The reminder window has passed."}
       </p>}
 
+      {bracket && <Rounds bracket={bracket} live={live} canScore={owner && !!data.canScore}
+        version={data.scoreVersion ?? 0} send={send} busy={busy} />}
       {owner && <>
         <details>
           <summary className="cursor-pointer py-3 font-semibold">{ta ? "பதிவுகள்" : "Registrations"} · {data.entries.length}</summary>
@@ -199,7 +215,7 @@ export function MatchActions({ post }: { post: FeedPost }) {
               <span className="min-w-0 text-muted wrap-anywhere">
                 {entry.team ? `${entry.team} · ` : ""}{statusLabel(entry.status, ta)}
               </span>
-              {entry.status === "pending" && post.tournament && <>
+              {entry.status === "pending" && post.tournament && !bracket && !live && !result && <>
                 <button type="button" className="arena-btn shrink-0" disabled={busy}
                   onClick={() => void send("approve", { teamId: entry.teamId })}>{ta ? "ஏற்க" : "Approve"}</button>
                 <button type="button" className="arena-btn shrink-0" disabled={busy}
@@ -209,9 +225,7 @@ export function MatchActions({ post }: { post: FeedPost }) {
           )) : <p className="py-2 text-muted">{ta ? "இன்னும் பதிவுகள் இல்லை." : "No registrations yet."}</p>}
         </details>
 
-        {data.canScore && (bracket ? (
-          <Rounds bracket={bracket} live={live} canScore version={data.scoreVersion ?? 0} send={send} busy={busy} />
-        ) : <>
+        {data.canScore && !bracket && <>
           {post.tournament && !result && !live && (
             <button type="button" className="arena-btn" disabled={busy}
               onClick={() => {
@@ -221,8 +235,8 @@ export function MatchActions({ post }: { post: FeedPost }) {
               <Trophy size={16} />{ta ? "நாக் அவுட் சுற்றுகளை உருவாக்கு" : "Generate knockout bracket"}
             </button>
           )}
-          <ScoreEditor score={result} finished={!!result} send={send} busy={busy} version={data.scoreVersion ?? 0} />
-        </>)}
+          <ScoreEditor score={result ?? live} finished={!!result} send={send} busy={busy} version={data.scoreVersion ?? 0} />
+        </>}
       </>}
     </>}
     <Link className="block py-2 font-semibold text-link" href={`/${locale}/sports`}>

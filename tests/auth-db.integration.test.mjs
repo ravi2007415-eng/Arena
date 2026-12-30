@@ -109,6 +109,17 @@ test("auth and health fail closed when MongoDB is unavailable", async () => {
     assert.equal(health.databaseConnected, false);
     assert.equal(health.databaseReady, false);
 
+    await Promise.all(["posts?type=feed&matches=1&discover=1", "stories"].map(async path => {
+      const response = await fetch(`${app.baseUrl}/api/${path}`);
+      assert.equal(response.status, 503);
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      assert.ok(Number(response.headers.get("retry-after")) > 0);
+      const payload = await response.json();
+      assert.equal(payload.ok, false);
+      assert.equal(payload.data, undefined);
+      assert.doesNotMatch(payload.error, /mongodb:|127\.0\.0\.1/i);
+    }));
+
     const logout = await fetch(`${app.baseUrl}/api/auth/logout`, {
       method: "POST",
       headers: { Cookie: "arena_session=invalid-test-cookie" },

@@ -86,6 +86,8 @@ self.addEventListener("push", (event) => {
   const locale = payload && payload.locale === "ta" ? "ta" : "en";
   const ta = locale === "ta";
   const page = payload && payload.page === "messages" ? "messages" : "notifications";
+  const thread = page === "messages" && typeof payload.conversation === "string" &&
+    /^[a-zA-Z0-9_-]{1,100}$/.test(payload.conversation) ? payload.conversation : "";
   const title = page === "messages"
     ? (ta ? "Arena · புதிய செய்தி" : "New message on Arena")
     : (ta ? "Arena · புதிய அறிவிப்பு" : "New activity on Arena");
@@ -97,9 +99,9 @@ self.addEventListener("push", (event) => {
       body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
-      tag: page,
+      tag: thread ? `messages:${thread}` : page,
       renotify: true,
-      data: { url: `/${locale}/${page}` },
+      data: { url: `/${locale}/${page}${thread ? `?conversation=${thread}` : ""}` },
     })
   );
 });

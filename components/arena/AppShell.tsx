@@ -222,7 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#arena-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-action focus:p-3 focus:text-white">
         {locale==="ta"?"உள்ளடக்கத்திற்குச் செல்":"Skip to content"}
       </a>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[240px] flex-col overflow-y-auto border-r border-line bg-background px-4 pt-9 pb-5 lg:flex">
+      <aside className="arena-sidebar fixed inset-y-0 left-0 z-40 hidden w-[240px] flex-col overflow-y-auto border-r border-line bg-background px-4 pt-9 pb-5 lg:flex">
         <div className="mb-9 px-3">{logo}</div>
         <nav className="space-y-1.5" aria-label={t("navigation.menu")}>
           {(Object.keys(items) as Item[]).map((key) => nav(key))}
@@ -286,7 +286,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mt-2 flex items-center gap-1 border-t border-line pt-2 pl-3">
             <Languages className="mr-2" />
             {(["en", "ta"] as const).map((value) => (
-              <Link key={value} href={localizePath(pathname, value)} lang={value} onClick={() => dialog.current?.close()}
+              <Link key={value} href={localizePath(pathname, value)} lang={value} aria-current={value === locale ? "true" : undefined}
+                onClick={event => {
+                  dialog.current?.close();
+                  const { search, hash } = window.location;
+                  if (search || hash) {
+                    event.preventDefault();
+                    router.push(`${localizePath(pathname, value)}${search}${hash}`);
+                  }
+                }}
                 className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg text-sm hover:bg-soft">
                 {value === locale && <Check size={16} className="text-link" />}{value === "en" ? "English" : "தமிழ்"}
               </Link>

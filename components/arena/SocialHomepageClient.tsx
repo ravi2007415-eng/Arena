@@ -128,7 +128,7 @@ export function SocialHomepageClient() {
   const [tab, setTab] = useState(0);
   const [sport, setSport] = useState<SportId | "all">("all");
   const [district, setDistrict] = useState("all");
-  const { posts, trending, loading, loadError, loadPosts, end } = useFeed("feed",
+  const { posts, trending, loading, loadError, loadPosts, retrying, end } = useFeed("feed",
     (sport!=="all"?`&sport=${sport}`:"")+(district!=="all"?`&districtId=${district}`:"") +
     (tab === 0 ? "&rank=forYou&discover=1" : tab === 1 ? "&following=1&discover=1" : "&matches=1&discover=1"),
     tab === 1 ? followedOrganizerIds : undefined);
@@ -179,7 +179,8 @@ export function SocialHomepageClient() {
             {[sport !== "all" && t(`sports.${sport}`), pickLocalized(districts.find(d => d.id === district)?.name, locale)].filter(Boolean).join(" · ")} <X size={16} />
           </button>
         )}
-        <StoryBar sport={sport} selectSport={(id) => { setSport(id === sport ? "all" : id); setVisible(PAGE_SIZE); }} />
+        <StoryBar sport={sport} feedUnavailable={loadError && !posts.length}
+          selectSport={(id) => { setSport(id === sport ? "all" : id); setVisible(PAGE_SIZE); }} />
         <div className="px-3 sm:px-0"><TrendingTopics trending={trending} onSport={id => {
           const next = SPORT_IDS.find(item => item === id);
           if (next) { setTab(0); setSport(next); setVisible(PAGE_SIZE); }
@@ -191,13 +192,18 @@ export function SocialHomepageClient() {
           </div>
         ) : (
           <>
-            {tab === 0 && !filtering && <WelcomeSlides />}
+            {!loadError && tab === 0 && !filtering && <WelcomeSlides />}
             <div role="status" className="px-4 py-4 text-center text-sm text-muted">
               {loadError ? (
-                <>
-                  <p>{ta ? "பதிவுகளை இப்போது ஏற்ற முடியவில்லை." : "The feed is temporarily unavailable."}</p>
-                  <button onClick={loadPosts} className="inline-flex min-h-11 items-center gap-2 font-semibold text-link"><RefreshCw size={16} />{t("common.tryAgain")}</button>
-                </>
+                <div className="flex flex-col items-center gap-3 py-6">
+                  <p className="font-semibold text-foreground">{ta ? "பதிவுகளை இப்போது ஏற்ற முடியவில்லை." : "The feed is temporarily unavailable."}</p>
+                  <button type="button" disabled={retrying} aria-busy={!!retrying}
+                    onClick={() => window.dispatchEvent(new Event("arena-refresh"))}
+                    className="arena-btn text-link">
+                    <RefreshCw aria-hidden size={16} className={retrying ? "motion-safe:animate-spin" : ""} />
+                    {retrying ? t("social.loadingMatchNotices") : t("common.tryAgain")}
+                  </button>
+                </div>
               ) : (
                 <>
                   <p>{filtering ? (ta ? "பொருந்தும் பதிவுகள் இல்லை." : "No posts match these filters.") : tab === 1 ? (ta ? "நீங்கள் பின்தொடர்பவர்களின் பதிவுகள் இங்கே தோன்றும்." : "Posts from organizers you follow will appear here.") : t("social.noMatchNoticesDescription")}</p>
@@ -209,7 +215,7 @@ export function SocialHomepageClient() {
           </>
         )}
         <div ref={end}/>
-        {posts.length>0 && loadError && <button className="arena-btn" onClick={loadPosts}>{t("common.tryAgain")}</button>}
+        {posts.length>0 && loadError && <button className="arena-btn" disabled={retrying} onClick={loadPosts}>{t("common.tryAgain")}</button>}
       </section>
       <FeedSidebar posts={posts} onDistrict={id => { setDistrict(id); setVisible(PAGE_SIZE); window.scrollTo(0, 0); }}
         showFilters={() => { setOpen(true); window.scrollTo(0, 0); }} />

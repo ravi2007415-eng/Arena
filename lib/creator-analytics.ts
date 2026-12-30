@@ -1,4 +1,5 @@
 import type { Db } from "mongodb";
+import { publishedPostFilter } from "./post-id";
 import type { LocalizedText } from "./arena-types";
 
 export interface Engagement {
@@ -33,7 +34,7 @@ export async function creatorReport(db: Db, userId: string, blocked: string[],
   const { days, page, sort } = options;
   const excluded = [userId, ...blocked];
   const cursor = db.collection("posts").find({
-    authorId: userId, approved: true, isDraft: { $ne: true }, archived: { $ne: true },
+    authorId: userId, ...publishedPostFilter(),
     type: { $in: ["match", "photo", "reel"] },
     ...(days ? { createdAt: { $gte: new Date(Date.now() - days * 86400000).toISOString() } } : {}),
   }, { projection: { id: 1, title: 1, type: 1, mediaKind: 1, createdAt: 1 },

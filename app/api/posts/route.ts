@@ -9,9 +9,11 @@ import { readPostInput } from "@/lib/post-input";
 import { SPORT_IDS } from "@/lib/sport-themes";
 import { DISTRICTS } from "@/lib/districts";
 import { audience, fail, spam, text } from "@/lib/community";
-import { createNotification } from "@/lib/notifications";
+import { notifyCaptionMentions } from "@/lib/mentions";
 import { decodeRanked, position } from "@/lib/discovery";
-import { discoverer, hiddenPosts, latestPage, personalizedPage, published, recentTrends, searchConditions } from "@/lib/discovery-db";
+import { discoverer, hiddenPosts, latestPage, personalizedPage, recentTrends, searchConditions } from "@/lib/discovery-db";
+import { publishedPostFilter } from "@/lib/post-id";
+import { validPublishTime } from "@/lib/post-schedule";
 
 export async function GET(request: Request) {
   const db = await getMongoDb();
@@ -20,7 +22,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const authorId = url.searchParams.get("authorId")?.trim() ?? "";
   const type = url.searchParams.get("type");
-  const filter: Record<string, unknown> = { ...published };
+  const filter: Record<string, unknown> = { ...publishedPostFilter() };
   filter.type = type === "feed" || type === "reels" ? { $in: ["match", "photo", "reel"] } : "match";
   if (type === "reels") filter.mediaKind = "video";
   if (url.searchParams.get("matches")==="1") filter.type = "match";
@@ -38,7 +40,11 @@ export async function GET(request: Request) {
       filter.authorId = authorId;
       if (session?.userId === authorId) {
         delete filter.approved;
-        if (param("library") === "1") { delete filter.archived; delete filter.isDraft; }
+        if (param("library") === "1") {
+          delete filter.archived;
+          delete filter.isDraft;
+          delete filter.publishAt;
+        }
       }
     } else if (param("following") === "1") filter.authorId = { $in: access.following, $nin: access.hidden };
     for (const field of ["sport", "districtId"]) if (param(field)) filter[field] = param(field);
@@ -56,13 +62,16 @@ export async function GET(request: Request) {
     const [{ documents, cursor }, trending] = await Promise.all([
       ranked ? personalizedPage(db, filter, limit, { userId, access, profile }, rankedCursor)
         : latestPage(db, filter, limit, older),
-      discovery && !token && param("discover") === "1" ? recentTrends(db, filter) : undefined,
+      // A timeout in the optional trends query must not discard an authorized page.
+      discovery && !token && param("discover") === "1" ? recentTrends(db, filter).catch(() => []) : undefined,
     ]);
-    const profiles = await db.collection("profiles").find({ id: { $in: documents.map(p => p.authorId) } },
-      { projection: { id: 1, avatarUrl: 1, verified: 1, displayName: 1 } }).toArray();
+    const authorIds = [...new Set(documents.map(p => p.authorId))];
+    const profiles = authorIds.length ? await db.collection("profiles").find({ id: { $in: authorIds } },
+      { projection: { id: 1, avatarUrl: 1, verified: 1 } }).toArray() : [];
     const authors = new Map(profiles.map(p => [p.id, p]));
     const data = documents.map((doc) => ({
       ...doc,
+      ...(doc.publishAt && { scheduled: Date.parse(doc.publishAt) > Date.now() }),
       authorAvatar: authors.get(doc.authorId)?.avatarUrl,
       authorVerified: authors.get(doc.authorId)?.verified === true,
       id: String(doc.id ?? doc._id ?? ""),
@@ -132,11 +141,20 @@ export async function POST(request: Request) {
   }
 
   const draft = body.draft === true;
+  const publishAt = body.publishAt;
+  if (publishAt !== undefined && (draft || !validPublishTime(publishAt,
+    type === "match" && typeof body.date === "string" ? body.date : undefined,
+    typeof body.time === "string" ? body.time : undefined))) {
+    return fail("Choose a future time within 365 days, before the match starts.");
+  }
   const isAdmin = canAccessAdmin(session.role) && !draft;
   if (spam([body.titleEn, body.titleTa, body.contentEn, body.contentTa, body.subtitles, ...alts].join(" "))) {
     return fail("Repeated text or too many links.");
   }
-  if (await db.collection("posts").countDocuments({ authorId: session.userId, createdAt: { $gt: new Date(Date.now()-60000).toISOString() } }) >= 10)
+  const recent = new Date(Date.now() - 60000).toISOString();
+  if (await db.collection("posts").countDocuments({ authorId: session.userId, $or: [
+    { submittedAt: { $gt: recent } }, { submittedAt: { $exists: false }, createdAt: { $gt: recent } },
+  ] }) >= 10)
     return fail("Please wait before posting again.", 429);
   const title = body.titleEn.trim();
   const id = randomUUID();
@@ -189,7 +207,8 @@ export async function POST(request: Request) {
       : undefined,
     supportCount: 0,
     comments: [],
-    createdAt: new Date().toISOString(),
+    createdAt: publishAt ?? new Date().toISOString(),
+    ...(publishAt && { publishAt }),
     approved: isAdmin,
     isDraft: draft,
   };
@@ -197,25 +216,14 @@ export async function POST(request: Request) {
   try {
     await db.collection(MONGO_COLLECTIONS.posts).insertOne({
       ...created,
+      submittedAt: new Date().toISOString(),
+      ...(publishAt && { mentionsDue: true }),
       ...(media ? { media } : {}),
       status: draft ? "draft" : isAdmin ? "approved" : "pending",
     });
-    if (!draft) {
-      const handles = Array.from(new Set(Array.from(`${created.content.en}\n${created.content.ta}`.matchAll(
-        /(?:^|\s)@([a-zA-Z0-9_]{3,24})/g), match => match[1].toLowerCase()))).slice(0, 5);
-      if (handles.length) {
-        const people = await db.collection(MONGO_COLLECTIONS.profiles)
-          .find({ username: { $in: handles }, id: { $ne: session.userId } }, { projection: { id: 1 } }).toArray();
-        for (const target of people) {
-          await createNotification(db, {
-            userId: String(target.id ?? ""), actorId: session.userId, actorName: session.displayName,
-            actorInitials: created.authorInitials, type: "mention", postId: id, postTitle: title,
-          });
-        }
-      }
-    }
   } catch {
     return storageUnavailableResponse("The notice was not saved. Please try again later.");
   }
+  if (created.approved && !publishAt) await notifyCaptionMentions(db, created);
   return NextResponse.json({ ok: true, data: created }, { status: 201 });
 }

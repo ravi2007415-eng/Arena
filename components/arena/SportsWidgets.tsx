@@ -200,7 +200,7 @@ export function Rankings({ matches }: { matches: Match[] }) {
         <span className="w-5 shrink-0 text-muted">{i + 1}</span>
         <strong className="min-w-0 flex-1 wrap-anywhere">{r.name}</strong>
         <b className="w-8 shrink-0 text-right">{r.points}</b>
-        <span className="hidden shrink-0 text-xs text-muted sm:inline">
+        <span className="w-full shrink-0 pl-7 text-xs text-muted sm:w-auto sm:pl-0">
           {ta ? `வ ${r.wins} · ச ${r.draws} · தோ ${r.losses} · ${r.difference > 0 ? "+" : ""}${r.difference}` :
             `W ${r.wins} · D ${r.draws} · L ${r.losses} · ${r.difference > 0 ? "+" : ""}${r.difference}`}
         </span>

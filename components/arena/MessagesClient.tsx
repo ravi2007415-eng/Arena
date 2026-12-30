@@ -5,9 +5,10 @@ import { ArrowLeft, Bell, BellOff, Check, Ellipsis, MessageCircle, Pin, PinOff, 
 import { formatRelativeMinutes } from "@/lib/i18n";
 import { useArena } from "../ArenaProvider";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { upload } from "./community-client";
 import { MEDIA_TYPES } from "@/lib/post-media";
-import { messagePreview, REACTIONS, type ThreadAction } from "@/lib/message-actions";
+import { isMessageId, messagePreview, REACTIONS, type ThreadAction } from "@/lib/message-actions";
 
 interface Participant {
   id: string;
@@ -67,17 +68,23 @@ const TAMIL_CONVERSATION_ERRORS: Record<string, string> = {
 
 export function MessagesClient() {
   const { currentUser } = useArena();
-  return <Inbox key={currentUser?.id ?? "guest"} />;
+  const requested = useSearchParams().get("conversation");
+  const id = currentUser && isMessageId(requested) ? requested : null;
+  return <Inbox key={`${currentUser?.id ?? "guest"}:${id ?? ""}`} activeId={id} />;
 }
 
-function Inbox() {
+function closeThread() {
+  window.history.replaceState(null, "", window.location.pathname);
+}
+
+function Inbox({ activeId }: { activeId: string | null }) {
   const { locale, currentUser, t, showToast } = useArena();
   const ta = locale === "ta";
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [threadInfo, setThreadInfo] = useState<Pick<Conversation, "id" | "participants" | "pinned" | "muted">>();
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [text, setText] = useState("");
   const [mode, setMode] = useState<{ id: string; type: "edit" | "reply" }>();
@@ -87,7 +94,7 @@ function Inbox() {
   const [term, setTerm] = useState("");
   const [query, setQuery] = useState("");
   const [threadError, setThreadError] = useState(false);
-  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadLoading, setThreadLoading] = useState(!!activeId);
   const composer = useRef<HTMLInputElement>(null);
   const refreshThread = useRef<() => void>(() => {});
   const [sending, setSending] = useState(false);
@@ -150,7 +157,7 @@ function Inbox() {
       active = false;
       setMessages([]);
       setConversations([]);
-      setActiveId(null);
+      if (activeId) closeThread();
       setNeedsSignIn(true);
     };
     const loadList = async () => {
@@ -183,16 +190,16 @@ function Inbox() {
         if ([403, 404].includes(response.status)) {
           if (active) {
             setMessages([]);
-            setActiveId(null);
-            void loadList();
+            closeThread();
           }
           return;
         }
         if (!response.ok) throw Error();
-        const payload = (await response.json()) as { data?: MessageItem[]; typing?: boolean };
+        const payload = (await response.json()) as { data?: MessageItem[]; typing?: boolean; conversation?: typeof threadInfo };
         const items = payload.data;
         if (active && !pending.current && !queued && Array.isArray(items)) {
           setThreadError(false);
+          if (payload.conversation) setThreadInfo(payload.conversation);
           setTyping(!!payload.typing);
           setMessages(items);
           // Reading a thread clears its unread badge; keep the shell counters in sync.
@@ -302,7 +309,7 @@ function Inbox() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [search, newOpen]);
 
-  const activeConversation = conversations.find((conversation) => conversation.id === activeId);
+  const activeConversation = conversations.find((conversation) => conversation.id === activeId) ?? threadInfo;
   const otherParticipant = activeConversation?.participants.find((participant) => participant.id !== currentUser?.id)
     ?? activeConversation?.participants[0];
   const editing = mode?.type === "edit";
@@ -323,16 +330,7 @@ function Inbox() {
   };
 
   const openConversation = (id: string) => {
-    setFile(undefined);
-    setTyping(false);
-    setActiveId(id);
-    setThreadLoading(true);
-    setThreadError(false);
-    setMode(undefined);
-    setOptions("");
-    clearSearch();
-    setMessages([]);
-    setText("");
+    window.history.pushState(null, "", `?conversation=${encodeURIComponent(id)}`);
   };
 
   const perform = async (action: ThreadAction) => {
@@ -349,6 +347,7 @@ function Inbox() {
       if (action.action === "pin" || action.action === "mute") {
         const key = action.action === "pin" ? "pinned" : "muted";
         setConversations(list => list.map(item => item.id === activeId ? { ...item, [key]: action.value } : item));
+        setThreadInfo(info => info && { ...info, [key]: action.value });
         showToast({ title: action.action === "pin" ? (action.value ? (ta ? "பின் செய்யப்பட்டது" : "Conversation pinned") : (ta ? "பின் நீக்கப்பட்டது" : "Conversation unpinned"))
           : (action.value ? (ta ? "அறிவிப்புகள் முடக்கப்பட்டன" : "Notifications muted") : (ta ? "அறிவிப்புகள் இயக்கப்பட்டன" : "Notifications unmuted")), variant: "success" });
       }
@@ -451,14 +450,16 @@ function Inbox() {
       {activeId ? (
         <>
           <header className="flex min-h-14 items-center gap-1 border-b border-line px-1">
-            <button type="button" disabled={sending} onClick={() => { setActiveId(null); clearSearch(); }} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-10 items-center justify-center rounded-full">
+            <button type="button" disabled={sending} onClick={closeThread} aria-label={ta ? "பின்செல்" : "Go back"} className="inline-flex h-11 w-10 items-center justify-center rounded-full">
               <ArrowLeft className="h-5 w-5" />
             </button>
             <span className="grid size-9 place-items-center rounded-full bg-action text-[10px] font-bold text-white">
               {otherParticipant?.initials ?? "AR"}
             </span>
             <div className="min-w-0 flex-1 pl-1">
-              <h1 id="messages-title" className="truncate text-sm font-semibold">{otherParticipant?.name ?? (ta ? "உரையாடல்" : "Conversation")}</h1>
+              <h1 id="messages-title" className="truncate text-sm font-semibold">{otherParticipant ?
+                <Link href={`/${locale}/u/${encodeURIComponent(otherParticipant.id)}`}>{otherParticipant.name}</Link>
+                : (ta ? "உரையாடல்" : "Conversation")}</h1>
               <p className="text-[11px] text-[var(--muted)]">{typing ? (ta?"தட்டச்சு செய்கிறார்…":"Typing…") : ta ? "செய்திகள்" : "Messages"}</p>
             </div>
             <button aria-label={findLabel} title={findLabel} aria-expanded={find} disabled={sending || !!mode}
@@ -589,7 +590,10 @@ function Inbox() {
                 setText(event.target.value);
                 if(Date.now()-typed.current>1800) {
                   typed.current=Date.now();
-                  void fetch(`/api/messages/conversations/${activeId}`,{method:"PATCH"}).catch(()=>undefined);
+                  void fetch(`/api/messages/conversations/${activeId}`, {
+                    method: "PATCH", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "typing" }),
+                  }).catch(() => undefined);
                 }
               }}
               maxLength={1000}

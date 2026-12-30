@@ -5,6 +5,7 @@ import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-sessi
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { createNotification } from "@/lib/notifications";
+import { notifyMentions } from "@/lib/mentions";
 import { audience, fail, list, member, ok, spam, text, visiblePost } from "@/lib/community";
 
 function toComment(doc: Record<string, unknown>, uid?: string): PostComment {
@@ -130,21 +131,9 @@ export async function POST(
       postId,
       postTitle,
     });
-    const handles = Array.from(new Set(
-      Array.from(content.matchAll(/(?:^|\s)@([a-zA-Z0-9_]{3,24})/g), match => match[1].toLowerCase()),
-    )).slice(0, 5);
-    if (handles.length) {
-      const people = await db.collection(MONGO_COLLECTIONS.profiles)
-        .find({ username: { $in: handles } }, { projection: { id: 1 } }).toArray();
-      for (const target of people) {
-        const targetId = String(target.id ?? "");
-        if (!targetId || targetId === String(post.authorId ?? "") || targetId === session.userId) continue;
-        await createNotification(db, {
-          userId: targetId, actorId: session.userId, actorName: session.displayName,
-          actorInitials: initials, type: "mention", postId, postTitle,
-        });
-      }
-    }
+    await notifyMentions(db, postId, content, {
+      actorId: session.userId, actorName: session.displayName, actorInitials: initials,
+    });
   } catch {
     return storageUnavailableResponse("The comment was not saved.");
   }

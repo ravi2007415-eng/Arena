@@ -11,7 +11,7 @@ import { MyConnections } from "./People";
 import { CreatorAnalytics } from "./CreatorAnalytics";
 import { SavedCollections } from "./SavedCollections";
 import { PlayerCard, ProfileAvatar, ShareProfile } from "./ProfileTools";
-import { upload, useAction, write } from "./community-client";
+import { upload, useAction, useResource, write } from "./community-client";
 
 interface ProfileData {
   username?: string;
@@ -43,7 +43,12 @@ interface ProfileStats {
 }
 
 export function ProfileClient() {
-  const { locale, currentUser, logout, showToast } = useArena();
+  const { currentUser } = useArena();
+  return <ProfileView key={currentUser?.id ?? "guest"} />;
+}
+
+function ProfileView() {
+  const { locale, currentUser, logout, showToast, t } = useArena();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -56,9 +61,7 @@ export function ProfileClient() {
   const [profileError, setProfileError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [stats, setStats] = useState<ProfileStats | null>(null);
-  const [ownPosts, setOwnPosts] = useState<FeedPost[]>([]);
-  const [savedPosts, setSavedPosts] = useState<FeedPost[]>([]);
-  const [tab, setTab] = useState<"posts" | "reels" | "saved" | "drafts" | "archive">("posts");
+  const [tab, setTab] = useState<"posts" | "reels" | "saved" | "drafts" | "scheduled" | "archive">("posts");
   const [pinnedPosts, setPinnedPosts] = useState<FeedPost[]>([]);
   const { run, busy } = useAction();
   const [editing, setEditing] = useState(false);
@@ -94,43 +97,20 @@ export function ProfileClient() {
     return () => controller.abort();
   }, [userId, attempt]);
 
-  useEffect(() => {
-    if (!currentUser) return;
-    let active = true;
-    void (async () => {
-      try {
-        const [ownRes, savedRes] = await Promise.all([
-          fetch(`/api/posts?type=feed&library=1&authorId=${encodeURIComponent(currentUser.id)}`, { cache: "no-store" }),
-          fetch("/api/saved?include=posts", { cache: "no-store" }),
-        ]);
-        if (!active) return;
-        if (ownRes.ok) {
-          const payload = (await ownRes.json()) as { data?: FeedPost[] };
-          if (Array.isArray(payload.data)) setOwnPosts(payload.data);
-        }
-        if (savedRes.ok) {
-          const payload = (await savedRes.json()) as { data?: FeedPost[] };
-          if (Array.isArray(payload.data)) setSavedPosts(payload.data);
-        }
-      } catch {
-        // Keep the empty states when the network or storage is unavailable.
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [currentUser]);
+  const library = useResource<{ data: FeedPost[] }>(
+    userId ? `/api/posts?type=feed&library=1&authorId=${encodeURIComponent(userId)}` : "");
 
   const gridPosts = useMemo(() => {
+    const ownPosts = library.data?.data ?? [];
     if (tab === "drafts") return ownPosts.filter(p => p.isDraft && !p.archived);
+    if (tab === "scheduled") return ownPosts.filter(p => p.scheduled && !p.archived).reverse();
     if (tab === "archive") return ownPosts.filter(p => p.archived);
-    if (tab === "saved") return savedPosts;
-    const base = ownPosts.filter(p => !p.archived && !p.isDraft && (tab !== "reels" || p.mediaKind === "video"));
+    const base = ownPosts.filter(p => !p.archived && !p.isDraft && !p.scheduled && (tab !== "reels" || p.mediaKind === "video"));
     if (tab !== "posts") return base;
     const live = pinnedPosts.filter(p => p.approved && !p.archived && !p.isDraft);
     const ids = new Set(live.map(p => p.id));
     return [...live, ...base.filter(p => !ids.has(p.id))];
-  }, [tab, ownPosts, savedPosts, pinnedPosts]);
+  }, [tab, library.data, pinnedPosts]);
 
   const togglePin = (postId: string, pin: boolean) => {
     void run(async () => {
@@ -249,7 +229,7 @@ export function ProfileClient() {
         <dl className="profile-stats mt-5 grid grid-cols-3 border-y border-[var(--border)] py-3 text-center">
           <div>
             <dt className="text-xs text-[var(--muted)]">{ta ? "பதிவுகள்" : "Posts"}</dt>
-            <dd className="text-base font-semibold">{stats?.posts ?? ownPosts.length}</dd>
+            <dd className="text-base font-semibold">{stats?.posts ?? library.data?.data.length ?? "—"}</dd>
           </div>
           <div className="border-x border-[var(--border)]">
             <dt className="text-xs text-[var(--muted)]">{ta ? "பின்தொடர்பவர்கள்" : "Followers"}</dt>
@@ -367,8 +347,9 @@ export function ProfileClient() {
         )}
         <CreatorAnalytics />
         <MyConnections id={currentUser.id}/>
-        <div className="arena-row justify-center">
+        <div className="arena-row justify-center [&_button[aria-pressed=true]]:border-foreground [&_button[aria-pressed=true]]:bg-foreground [&_button[aria-pressed=true]]:text-background">
           <button className="arena-btn" aria-pressed={tab==="drafts"} onClick={()=>setTab("drafts")}>{ta ? "வரைவுகள்" : "Drafts"}</button>
+          <button className="arena-btn" aria-pressed={tab==="scheduled"} onClick={()=>setTab("scheduled")}>{ta ? "திட்டமிட்டவை" : "Scheduled"}</button>
           <button className="arena-btn" aria-pressed={tab==="archive"} onClick={()=>setTab("archive")}>{ta ? "காப்பகம்" : "Archive"}</button>
         </div>
         <div className="mt-3 grid grid-cols-3 border-b border-line">
@@ -397,6 +378,13 @@ export function ProfileClient() {
 
         {tab === "saved" ? (
           <SavedCollections />
+        ) : library.error ? (
+          <div role="status" className="my-6 space-y-3 text-center text-sm">
+            <p>{ta ? "பதிவுகளை ஏற்ற முடியவில்லை." : "Couldn’t load your posts."}</p>
+            <button className="arena-btn" disabled={library.loading} onClick={library.refresh}>{t("common.tryAgain")}</button>
+          </div>
+        ) : !library.data ? (
+          <p role="status" className="my-6 text-center text-sm text-muted">{t("social.loadingMatchNotices")}</p>
         ) : gridPosts.length > 0 ? (
           <div className="mt-1 grid grid-cols-3 gap-1">
             {gridPosts.map((post) => {
@@ -409,6 +397,9 @@ export function ProfileClient() {
                     className="relative block aspect-[3/4] overflow-hidden bg-soft"
                   >
                     <PostThumbnail post={post} />
+                    {post.scheduled && post.publishAt && <time dateTime={post.publishAt} className="absolute inset-x-0 bottom-0 bg-black/75 px-1 py-1.5 text-center text-xs text-white">
+                      {new Date(post.publishAt).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" })}
+                    </time>}
                     {!post.approved && !post.isDraft && (
                       <span className="absolute left-1 top-1 rounded bg-[#C8102E] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
                         {post.status === "rejected" ? (ta ? "நிராகரிப்பு" : "Rejected") : (ta ? "காத்திருப்பு" : "Pending")}
@@ -438,7 +429,7 @@ export function ProfileClient() {
           </div>
         ) : (
           <p className="py-10 text-center text-sm text-[var(--muted)]">
-            {tab === "archive" || tab === "drafts" ? (ta ? "பதிவுகள் இல்லை." : "No posts here yet.") : tab === "reels" ? (ta ? "இன்னும் ரீல்ஸ் இல்லை." : "No reels yet.") : tab === "posts"
+            {tab === "archive" || tab === "drafts" || tab === "scheduled" ? (ta ? "பதிவுகள் இல்லை." : "No posts here yet.") : tab === "reels" ? (ta ? "இன்னும் ரீல்ஸ் இல்லை." : "No reels yet.") : tab === "posts"
               ? (ta ? "இன்னும் பதிவுகள் இல்லை." : "No posts yet.")
               : (ta ? "சேமித்தவை இல்லை." : "Nothing saved yet.")}
           </p>

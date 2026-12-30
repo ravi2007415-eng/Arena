@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { ObjectId, type Document } from "mongodb";
 import { audience, fail, person, personFields } from "@/lib/community";
 import { escapeSearch, sportAffinity } from "@/lib/discovery";
-import { discoverer, hiddenPosts, preferences, profileSports, published } from "@/lib/discovery-db";
+import { discoverer, hiddenPosts, preferences, profileSports } from "@/lib/discovery-db";
+import { publishedPostFilter } from "@/lib/post-id";
 import { DISTRICTS } from "@/lib/districts";
 import { SPORT_IDS } from "@/lib/sport-themes";
 import tamil from "@/locales/ta/sports.json";
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
     // District means recent public activity there, never inferred residence or private settings.
     if (districtId || sport) {
       const activity = await db.collection("posts").find({
-        ...published, ...hiddenPosts(profile), authorId: { $nin: [userId, ...excluded] },
+        ...publishedPostFilter(), ...hiddenPosts(profile), authorId: { $nin: [userId, ...excluded] },
         ...(sport ? { sport } : {}), ...(districtId ? { districtId } : {}),
         type: { $in: ["match", "photo", "reel"] },
       }, { projection: { authorId: 1 }, sort: { createdAt: -1, _id: -1 }, limit: 300 }).toArray();

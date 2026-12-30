@@ -94,7 +94,7 @@ export function PostDetailClient({ postId }: { postId: string }) {
         <>
           {currentUser?.id === post.authorId && <PostTools post={post}/>}
           <HomeFeedPostCard post={post} />
-          {post.type === "match" && post.approved && !post.archived && !post.isDraft && <MatchActions post={post}/>}
+          {post.type === "match" && post.approved && !post.archived && !post.isDraft && !post.scheduled && <MatchActions post={post}/>}
         </>
       ) : (
         <div className="flex min-h-[45vh] flex-col items-center justify-center px-5 text-center">

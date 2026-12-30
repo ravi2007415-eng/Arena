@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     const postId = new URL(request.url).searchParams.get("postId");
     const access = await audience(db, userId);
     const posts = await db.collection("posts").find({
-      ...(postId ? publishedPostFilter(postId) : { approved: true, archived: { $ne: true }, isDraft: { $ne: true } }),
+      ...publishedPostFilter(postId || undefined),
       type: "match", authorId: { $nin: access.hidden },
     }, { projection: { id: 1, authorId: 1, sport: 1, title: 1, districtId: 1, venue: 1, date: 1, time: 1,
       tournament: 1, matchLevel: 1, result: 1, live: 1, bracket: 1, scoreVersion: 1 },

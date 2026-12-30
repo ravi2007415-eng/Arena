@@ -15,6 +15,8 @@ export async function GET(request: Request, context: Context) {
     if (!access) return fail("Conversation not found.", 404);
     return ok({
       data: await readMessages(db, id, userId),
+      conversation: { id, participants: access.thread.participants ?? [],
+        pinned: list(access.thread.pinnedBy).includes(userId), muted: list(access.thread.mutedBy).includes(userId) },
       typing: access.thread.typingBy !== userId && access.thread.typingUntil > Date.now(),
     });
   });
@@ -72,7 +74,7 @@ export async function POST(request: Request, context: Context) {
       await messages.deleteOne({ conversationId: id, id: messageId, senderId: userId });
       return fail("Conversation unavailable.", 404);
     }
-    if (!list(updated.mutedBy).includes(recipientId)) await sendPush(db, recipientId, "messages");
+    if (!list(updated.mutedBy).includes(recipientId)) await sendPush(db, recipientId, "messages", id);
     return Response.json({ ok: true, data: toMessage(message, userId, parent ?? undefined) }, { status: 201 });
   });
 }
@@ -80,7 +82,14 @@ export async function POST(request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
   return member(request, async (db, { userId }) => {
     const { id } = await context.params;
-    const action = parseThreadAction(request.body ? await request.json().catch(() => null) : {});
+    // Older clients signal typing with a zero-byte PATCH. Next may still supply a body stream.
+    const raw = await request.text();
+    let payload: unknown = {};
+    if (raw.length) {
+      try { payload = JSON.parse(raw); }
+      catch { return fail("Invalid conversation action."); }
+    }
+    const action = parseThreadAction(payload);
     if (!action) return fail("Invalid conversation action.");
     const access = await conversationFor(db, id, userId);
     if (!access) return fail("Conversation unavailable.", 404);

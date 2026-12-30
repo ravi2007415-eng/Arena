@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Plus, UserRound } from "lucide-react";
+import { ChevronRight, Plus, RefreshCw, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { SportId } from "@/lib/arena-types";
 import type { ExtendedStory as Story } from "@/lib/story-features";
@@ -11,19 +11,19 @@ import { StoryComposer } from "./stories/StoryComposer";
 import { StoryViewer } from "./stories/StoryViewer";
 
 const channels: SportId[] = ["cricket", "football", "volleyball", "basketball", "tennis", "running", "badminton", "athletics"];
-type Props = { sport: SportId | "all"; selectSport: (sport: SportId) => void };
+type Props = { sport: SportId | "all"; selectSport: (sport: SportId) => void; feedUnavailable?: boolean };
 
 export function StoryBar(props: Props) {
   const { currentUser } = useArena();
   return <StoryStrip key={currentUser?.id ?? "guest"} {...props} />;
 }
 
-function StoryStrip({ sport, selectSport }: Props) {
+function StoryStrip({ sport, selectSport, feedUnavailable }: Props) {
   const router = useRouter();
   const strip = useRef<HTMLDivElement>(null);
   const { locale, t, currentUser } = useArena();
   const ta = locale === "ta";
-  const { data, error, refresh } = useResource<{ data: Story[] }>("/api/stories");
+  const { data, error, refresh, loading } = useResource<{ data: Story[] }>("/api/stories");
   const [activeId, setActiveId] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
   const groups = useMemo(() => {
@@ -52,7 +52,7 @@ function StoryStrip({ sport, selectSport }: Props) {
 
   return <>
     <div className="relative border-b border-line">
-      <div ref={strip} className="no-scrollbar flex gap-3 overflow-x-auto px-3 py-5 sm:px-0">
+      <div ref={strip} className="no-scrollbar flex gap-3 overflow-x-auto px-3 py-5 sm:mr-12 sm:gap-1.5 sm:px-0">
         <button type="button" aria-haspopup="dialog"
           onClick={() => currentUser ? setCreateOpen(true) : router.push(`/${locale}/login?next=/${locale}`)}
           className="flex w-[74px] shrink-0 flex-col items-center gap-1.5">
@@ -62,7 +62,6 @@ function StoryStrip({ sport, selectSport }: Props) {
           </span>
           <span className="w-full truncate text-center text-[11px]">{ta ? "ஸ்டோரி" : "Your story"}</span>
         </button>
-        {error && <button className="arena-btn self-center" onClick={refresh}>{t("common.tryAgain")}</button>}
         {!data && !error ? [0, 1, 2].map(item => (
           <div key={item} className="flex w-16 shrink-0 flex-col items-center gap-1.5 motion-safe:animate-pulse">
             <span className="size-14 rounded-full bg-soft" />
@@ -82,7 +81,7 @@ function StoryStrip({ sport, selectSport }: Props) {
             <span className="w-full truncate text-center text-[11px]">{first.authorName}</span>
           </button>
         ))}
-        {(data || error) && channels.map(id => (
+        {channels.map(id => (
           <button key={id} type="button" className="flex w-[74px] shrink-0 flex-col items-center gap-1.5"
             aria-label={`${t("social.sportFilter")}: ${t(`sports.${id}`)}`} aria-pressed={sport === id} onClick={() => selectSport(id)}>
             <span className={`story-ring size-[70px] rounded-full ${sport === id ? "ring-2 ring-link ring-offset-2 ring-offset-background" : ""}`}>
@@ -93,11 +92,21 @@ function StoryStrip({ sport, selectSport }: Props) {
           </button>
         ))}
       </div>
-      <button type="button" aria-label={ta ? "மேலும் காண்க" : "More stories and sports"} className="absolute top-10 right-0 hidden size-8 place-items-center rounded-full bg-background shadow-md sm:grid"
+      <button type="button" aria-label={ta ? "மேலும் காண்க" : "More stories and sports"} className="absolute top-8 right-0 hidden size-11 place-items-center rounded-full bg-background shadow-md sm:grid"
         onClick={() => {
           const row = strip.current;
           if (row) row.scrollTo({ left: row.scrollLeft + row.clientWidth >= row.scrollWidth - 2 ? 0 : row.scrollLeft + row.clientWidth * .8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
         }}><ChevronRight size={18} /></button>
+      {error && !feedUnavailable && (
+        <div role="status" className="arena-row justify-center px-3 pb-2 text-center text-sm text-muted">
+          <span>{ta ? "ஸ்டோரிகளை ஏற்ற முடியவில்லை." : "Couldn’t load stories."}</span>
+          <button type="button" disabled={loading} onClick={refresh}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap font-semibold text-link">
+            <RefreshCw aria-hidden size={16} className={loading ? "motion-safe:animate-spin" : ""} />
+            {t("common.tryAgain")}
+          </button>
+        </div>
+      )}
     </div>
     {createOpen && <StoryComposer close={() => setCreateOpen(false)} refresh={refresh} />}
     {group && <StoryViewer key={activeId} group={group} index={index} refresh={refresh}

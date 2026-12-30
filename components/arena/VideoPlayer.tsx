@@ -99,7 +99,7 @@ export function VideoPlayer({ post, reel, covered, like }: {
       onTimeUpdate={e=>{
         const time = e.currentTarget.currentTime;
         if (reel || cues.length) setProgress(time);
-        if (counted.current || !currentUser || !visible || time < .5 || !post.approved || post.archived || post.isDraft) return;
+        if (counted.current || !currentUser || !visible || time < .5 || !post.approved || post.archived || post.isDraft || post.scheduled) return;
         counted.current = true;
         void write<{views:number}>(`/api/posts/${post.id}`,{}).then(r=>setViews(r.views)).catch(()=>undefined);
       }}

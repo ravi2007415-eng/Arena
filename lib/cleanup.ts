@@ -10,6 +10,9 @@ export async function erasePosts(db: Db, ids: string[]) {
     db.collection("saved_items").deleteMany({ itemId: postId }),
     db.collection("reports").deleteMany({ fixtureId: postId }),
     db.collection("messages").deleteMany({ postId }),
+    db.collection<{ pinnedPostIds: string[]; hiddenPostIds: string[] }>("profiles").updateMany(
+      { $or: [{ pinnedPostIds: postId }, { hiddenPostIds: postId }] },
+      { $pull: { pinnedPostIds: postId, hiddenPostIds: postId } }),
   ]);
   await db.collection("posts").deleteMany({ id: postId });
 }
@@ -28,6 +31,7 @@ export async function eraseAccount(db: Db, id: string, contacts: string[]) {
     db.collection("comments").deleteMany({ authorId: id }),
     db.collection<{ likedBy: string[] }>("comments").updateMany({ likedBy: id }, { $pull: { likedBy: id } }),
     db.collection("stories").deleteMany({ authorId: id }),
+    db.collection("storyVotes").deleteMany({ $or: [{ userId: id }, { authorId: id }] }),
     db.collection<{ viewers: string[] }>("stories").updateMany({ viewers: id }, { $pull: { viewers: id } }),
     db.collection("notifications").deleteMany({ $or: [{ userId: id }, { actorId: id }] }),
     db.collection("messages").deleteMany({ $or: [{ conversationId: { $in: threads } }, { senderId: id }] }),

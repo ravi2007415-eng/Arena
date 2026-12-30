@@ -120,11 +120,66 @@ async function check() {
   await player("PATCH", "profile/me", { private: false });
 
   const fields = { titleEn: "Cricket match", sport: "cricket", districtId: "chennai" };
-  const { data: post } = await player("POST", "posts", upload(fields), 201);
+  await admin("PATCH", "profile/me", { username: "match_admin" });
+  const { data: post } = await player("POST", "posts", upload({ ...fields, contentEn: "Join @match_admin #Cricket" }), 201);
   const path = `posts/${post.id}`;
+  const mentions = async call => (await call("GET", "notifications")).data.filter(item => item.type === "mention");
+  assert.equal((await mentions(admin)).length, 0, "pending posts must not generate mention alerts");
+  const matches = "posts?type=feed&matches=1&discover=1";
+  assert.deepEqual((await guest("GET", matches)).data, []);
   await guest("GET", `${path}/media`, undefined, 404);
   assert.equal((await admin("GET", "admin/overview")).pendingPosts[0].id, post.id);
   await admin("PATCH", `admin/${path}`, { action: "approve" });
+  await admin("PATCH", `admin/${path}`, { action: "approve" });
+  assert.deepEqual((await mentions(admin)).map(n => n.postId), [post.id]);
+  const page = await guest("GET", matches);
+  assert.equal(page.data[0].id, post.id);
+  assert.ok(page.trending.some(topic => topic.tag === "Cricket"));
+  assert.equal((await guest("GET", "posts?type=feed&rank=forYou&discover=1")).data[0].id, post.id);
+  await admin("PATCH", "profile/me", { private: true });
+  const privatePost = (await admin("POST", "posts", { ...fields, contentEn: "Private @team_player" }, 201)).data;
+  assert.equal((await mentions(player)).length, 0);
+  assert.deepEqual((await player("GET", matches)).data.map(item => item.id), [post.id]);
+  await admin("DELETE", `posts/${privatePost.id}`);
+  await admin("PATCH", "profile/me", { private: false });
+  const publishAt = new Date(Date.now() + 86400000).toISOString();
+  for (const invalid of ["tomorrow", new Date(0).toISOString(), { $ne: null }, new Date(Date.now() + 366 * 86400000).toISOString()]) {
+    await admin("POST", "posts", { ...fields, publishAt: invalid }, 400);
+  }
+  await admin("POST", "posts", { ...fields, publishAt, date: "2020-01-01" }, 400);
+  const later = (await admin("POST", "posts", upload({ ...fields, publishAt, contentEn: "Hi @team_player #Deferred" }), 201)).data;
+  const deferred = `posts/${later.id}`;
+  assert.equal((await admin("GET", deferred)).data.scheduled, true);
+  assert.equal((await admin("GET", `posts?type=feed&library=1&authorId=${owner.userId}`)).data[0].id, later.id);
+  for (const query of [matches, "posts?type=feed&rank=forYou&discover=1", "posts?type=feed&q=Deferred",
+    `posts?type=feed&library=1&authorId=${owner.userId}`]) {
+    const page = await player("GET", query);
+    assert.ok(!page.data.some(p => p.id === later.id));
+    assert.ok(!page.trending?.some(item => item.tag === "Deferred"));
+  }
+  for (const url of [deferred, `${deferred}/media`, `${deferred}/comment`, `sports?postId=${later.id}`])
+    await player("GET", url, undefined, 404);
+  await player("POST", "saved", { itemId: later.id }, 404);
+  await player("POST", "sports", { action: "join", postId: later.id }, 404);
+  await player("GET", "activity");
+  assert.equal((await mentions(player)).length, 0);
+  await admin("PATCH", deferred, { action: "cancelSchedule" });
+  assert.equal((await admin("GET", deferred)).data.isDraft, true);
+  await admin("PATCH", deferred, { action: "schedule", publishAt });
+  const due = new Date(Date.now() - 1000).toISOString();
+  await mongo.db(dbName).collection("posts").updateOne({ id: later.id }, { $set: { publishAt: due, createdAt: due } });
+  await Promise.all([player("GET", "activity"), admin("GET", "activity")]);
+  assert.deepEqual((await mentions(player)).map(n => n.postId), [later.id]);
+  assert.deepEqual(await guest("GET", `${deferred}/media`), image);
+  assert.ok((await guest("GET", matches)).data.some(item => item.id === later.id));
+  await admin("PATCH", deferred, { action: "cancelSchedule" }, 409);
+  await admin("DELETE", deferred);
+  const pending = (await player("POST", "posts", { ...fields, publishAt }, 201)).data;
+  await mongo.db(dbName).collection("posts").updateOne({ id: pending.id }, { $set: { publishAt: due, createdAt: due } });
+  await guest("GET", `posts/${pending.id}`, undefined, 404);
+  await admin("PATCH", `admin/posts/${pending.id}`, { action: "approve" });
+  await guest("GET", `posts/${pending.id}`);
+  await player("DELETE", `posts/${pending.id}`);
   assert.equal((await guest("GET", path)).data.approved, true);
   assert.deepEqual(await guest("GET", `${path}/media`), image);
   assert.equal((await admin("GET", "posts?type=feed&following=1")).data[0].id, post.id);
@@ -175,8 +230,12 @@ async function check() {
 
   const thread = (await admin("POST", "messages/conversations", { targetId: user.userId }, 201)).data;
   const chat = `messages/conversations/${thread.id}`;
+  assert.equal((await player("GET", chat)).conversation.id, thread.id);
+  await guest("GET", chat, undefined, 401);
   await player("GET", `messages/stream?conversation=${thread.id}`);
-  await admin("PATCH", chat, {});
+  await admin("PATCH", chat);
+  assert.equal((await player("GET", chat)).typing, true);
+  await admin("PATCH", chat, { action: "typing" });
   assert.equal((await player("GET", chat)).typing, true);
   await admin("POST", chat, { text: "See you there" }, 201);
   assert.equal((await player("GET", "messages/conversations")).data[0].id, thread.id);
@@ -191,6 +250,11 @@ async function check() {
   const match = (await admin("POST", "posts", { ...fields, date: start.slice(0, 10), time: start.slice(11, 16) }, 201)).data;
   for (const action of ["join", "remind"]) await player("POST", "sports", { action, postId: match.id });
   assert.equal((await player("GET", `sports?postId=${match.id}`)).reminder, true);
+  const revisedStart = new Date(Date.now() + (330 + 45) * 60000).toISOString();
+  await admin("PATCH", `posts/${match.id}`, { action: "edit", date: revisedStart.slice(0, 10), time: revisedStart.slice(11, 16) });
+  const reminder = await mongo.db(dbName).collection("reminders").findOne({ postId: match.id });
+  assert.equal(reminder.start, Date.parse(`${revisedStart.slice(0, 16)}:00+05:30`));
+  assert.equal(reminder.due, reminder.start - 3600000);
   await guest("GET", "reminders", undefined, 401);
   for (let i = 0; i < 2; i++) await guest("GET", "reminders", undefined, 200, { Authorization: `Bearer ${env.CRON_SECRET}` });
   assert.equal((await player("GET", "notifications")).data.filter(n => n.type === "reminder").length, 1);
@@ -217,6 +281,7 @@ async function check() {
   assert.equal((await player("GET", "auth/me")).user, null);
   await player("POST", "auth/login", { email: credentials.email, password });
   await player("DELETE", "account", { password, confirm: "DELETE" });
+  assert.equal(await mongo.db(dbName).collection("storyVotes").countDocuments({ userId: user.userId }), 0);
   assert.equal((await player("GET", "auth/me")).user, null);
   await admin("GET", path, undefined, 404);
   assert.equal((await admin("GET", "admin/support")).contacts.length, 0);

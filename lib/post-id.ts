@@ -6,6 +6,12 @@ export function postIdFilter(postId: string) {
     : { id: postId };
 }
 
-export function publishedPostFilter(postId: string) {
-  return { ...postIdFilter(postId), approved: true, isDraft: { $ne: true }, archived: { $ne: true } };
+// Build at query time. ISO UTC strings sort chronologically and old posts
+// without a schedule stay visible. Leave $or available for search and IDs.
+export function publishedPostFilter(postId?: string) {
+  return {
+    ...(postId !== undefined && postIdFilter(postId)),
+    approved: true, isDraft: { $ne: true }, archived: { $ne: true },
+    publishAt: { $not: { $gt: new Date().toISOString() } },
+  };
 }

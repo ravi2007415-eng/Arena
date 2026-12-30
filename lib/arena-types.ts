@@ -52,6 +52,7 @@ export interface FeedPost {
   gallery?: { url: string; kind: "image" | "video"; alt?: string }[];
   alt?: string;
   publishAt?: string;
+  scheduled?: boolean;
   subtitles?: string;
   coverTime?: number;
   authorAvatar?: string;

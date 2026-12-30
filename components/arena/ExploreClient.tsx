@@ -122,6 +122,7 @@ function ExploreView({ initialQuery }: { initialQuery: string }) {
           )}
         </div>
       )}
+      {filtered.length > 0 && loadError && <button className="arena-btn mt-3 w-full" onClick={loadPosts}>{t("common.tryAgain")}</button>}
       <div ref={end} />
     </section>
   );

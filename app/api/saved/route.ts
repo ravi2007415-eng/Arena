@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
+import { publishedPostFilter } from "@/lib/post-id";
 import { audience, visiblePost } from "@/lib/community";
 import { getSessionUser, SessionStorageUnavailableError } from "@/lib/auth-session";
 import { storageUnavailableResponse } from "@/lib/api-errors";
@@ -36,10 +37,8 @@ export async function GET(request: Request) {
       const ids = items.slice(0, 100);
       const posts = await db.collection(MONGO_COLLECTIONS.posts).find({
         $or: [{ id: { $in: ids } }, { _id: { $in: ids.filter(id => ObjectId.isValid(id)).map(id => new ObjectId(id)) } }],
-        approved: true,
-        archived: { $ne: true },
+        ...publishedPostFilter(),
         authorId: { $nin: (await audience(db, session.userId)).hidden },
-        isDraft: { $ne: true },
         type: { $in: ["match", "photo", "reel"] },
       }, { projection: { media: 0 } }).toArray();
       const byId = new Map(posts.map(post => [String(post.id ?? post._id), post]));

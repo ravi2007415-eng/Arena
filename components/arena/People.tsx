@@ -133,6 +133,10 @@ export function PlayerProfile() {
       <div className="arena-row">
         <button className="arena-btn bg-action text-white" disabled={busy} onClick={() => act(data.following || data.requested ? "unfollow" : "follow")}>
           {data.requested ? (ta ? "கோரிக்கையை ரத்து செய்" : "Cancel request") : data.following ? (ta ? "பின்தொடர்வதை நிறுத்து" : "Unfollow") : t("social.followOrganizer")}</button>
+        {!data.locked && !data.restricted && <button className="arena-btn" disabled={busy} onClick={() => run(async () => {
+          const thread = await write<{ data: { id: string } }>("/api/messages/conversations", { targetId: p.id });
+          router.push(`/${locale}/messages?conversation=${encodeURIComponent(thread.data.id)}`);
+        })}>{ta ? "செய்தி அனுப்பு" : "Message"}</button>}
         <button className="arena-btn" disabled={busy} onClick={() => act(data.restricted ? "unrestrict" : "restrict")}>
           {data.restricted ? (ta ? "கட்டுப்பாடு நீக்கு" : "Unrestrict") : (ta ? "கட்டுப்படுத்து" : "Restrict")}</button>
         <button className="arena-btn text-danger" disabled={busy} onClick={() => confirm(ta ? "இவரைத் தடுக்கவா?" : "Block this person and remove follows?") && act("block")}>{ta ? "தடு" : "Block"}</button>
@@ -145,6 +149,7 @@ export function PlayerProfile() {
         <p className="text-muted">{ta ? "போட்டிப் பதிவுகள்" : "Match registrations"} · {p.registrations}</p></div>
       <PlayerCard profile={card} omit={["sports", "position", "achievements", "registrations"]}/>
       <Connections info={data} mine={mine} refresh={refresh}/>
+      {grid.error && <button className="arena-btn" onClick={grid.refresh}>{ta ? "பதிவுகளை மீண்டும் ஏற்று" : "Retry loading posts"}</button>}
       <div className="grid grid-cols-3 gap-1">{posts.map(post =>
         <Link key={post.id} href={`/${locale}/post/${post.id}`} className="relative aspect-[3/4] overflow-hidden">
           <PostThumbnail post={post}/>

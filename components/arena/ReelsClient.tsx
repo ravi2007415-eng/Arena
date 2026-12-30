@@ -17,7 +17,7 @@ export function ReelsClient() {
         <h1 className="text-xl font-bold">{t("navigation.reels")}</h1>
         <Link href={`/${locale}/post?type=reel`} className="grid size-11 place-items-center" aria-label={create}><SquarePlus /></Link>
       </header>
-        <div tabIndex={0} role="region" aria-label={t("navigation.reels")} hidden={!posts.length}
+        <div data-reels tabIndex={0} role="region" aria-label={t("navigation.reels")} hidden={!posts.length}
           className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain"
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -25,6 +25,7 @@ export function ReelsClient() {
             e.currentTarget.scrollBy({ top: e.currentTarget.clientHeight * (e.key === "ArrowDown" ? 1 : -1) });
           }}>
           {posts.map(post => <HomeFeedPostCard key={post.id} post={post} reel />)}
+          {posts.length > 0 && loadError && <button className="arena-btn w-full snap-end" onClick={loadPosts}>{t("common.tryAgain")}</button>}
           <div ref={end}/>
         </div>
       {!posts.length && (

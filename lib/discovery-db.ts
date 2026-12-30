@@ -1,5 +1,6 @@
 import { ObjectId, type Db, type Document, type WithId } from "mongodb";
 import { list } from "./community";
+import { publishedPostFilter } from "./post-id";
 import { DISTRICTS } from "./districts";
 import { SPORT_IDS } from "./sport-themes";
 import tamil from "@/locales/ta/sports.json";
@@ -10,7 +11,6 @@ import {
 
 const order = { createdAt: -1, _id: -1 } as const;
 const objects = (ids: string[]) => ids.filter(id => ObjectId.isValid(id)).map(id => new ObjectId(id));
-export const published = { approved: true, isDraft: { $ne: true }, archived: { $ne: true } };
 
 export function discoverer(db: Db, userId?: string) {
   return userId ? db.collection("profiles").findOne({ id: userId }, {
@@ -66,7 +66,7 @@ export async function preferences(db: Db, { userId, profile, access }: Viewer) {
   const ids = [...liked, ...saved];
   if (!ids.length) return model;
   const history = await db.collection("posts").find({
-    ...published, ...hiddenPosts(profile), authorId: { $nin: access.hidden },
+    ...publishedPostFilter(), ...hiddenPosts(profile), authorId: { $nin: access.hidden },
     $or: [{ id: { $in: ids } }, { _id: { $in: objects(ids) } }],
   }, { projection: { id: 1, sport: 1, authorId: 1 } }).toArray();
   for (const post of history) {
@@ -116,14 +116,19 @@ export async function personalizedPage(db: Db, filter: Document, limit: number, 
   const documents: WithId<Document>[] = [];
   // Repeat the full visibility check even when resuming a previously ranked page.
   while (pending.length && documents.length < limit) {
-    const batch: string[] = pending.splice(0, limit - documents.length);
+    // A resumed cursor can contain many hidden or removed posts. Check a
+    // bounded group even when only one slot remains on this page.
+    const batch: string[] = pending.splice(0, Math.max(12, limit - documents.length));
     const rows: WithId<Document>[] = await posts.find({ $and: [filter, { _id: { $in: objects(batch) } }] }, { projection: { media: 0 } }).toArray();
     const byId = new Map<string, WithId<Document>>(rows.map(post => [String(post._id), post]));
-    for (const id of batch) {
+    for (const [index, id] of batch.entries()) {
       const post = byId.get(id);
       if (post) documents.push(post);
+      if (documents.length === limit) {
+        pending.unshift(...batch.slice(index + 1));
+        break;
+      }
     }
-    if (!rows.length) break;
   }
   return { documents, cursor: encodeRanked({ older, pending }) };
 }
@@ -131,6 +136,6 @@ export async function personalizedPage(db: Db, filter: Document, limit: number, 
 export async function recentTrends(db: Db, filter: Document) {
   const posts = await db.collection<TrendSource>("posts").find({
     ...filter, createdAt: { $gte: new Date(Date.now() - 7 * 86_400_000).toISOString() },
-  }, { projection: { sport: 1, title: 1, content: 1 }, sort: order, limit: 250 }).toArray();
+  }, { projection: { sport: 1, title: 1, content: 1 }, sort: order, limit: 250, maxTimeMS: 1500 }).toArray();
   return trending(posts);
 }

@@ -37,7 +37,7 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
   const ta = locale === "ta";
   const dialog = useStoryDialog();
   const story = group[Math.min(Math.max(index, 0), group.length - 1)];
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [poll, setPoll] = useState<StoryPoll | undefined>(story?.poll);
   const [voting, setVoting] = useState(false);
   const [reply, setReply] = useState("");
@@ -47,8 +47,15 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
   const [viewers, setViewers] = useState<Person[]>();
   const [highlight, setHighlight] = useState(!!story?.highlight);
   const [loadingViewers, setLoadingViewers] = useState(false);
-  const replyRef = useRef<HTMLInputElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const remaining = useRef(STORY_DURATION_MS);
   const owner = !!currentUser && story?.authorId === currentUser.id;
+
+  useEffect(() => {
+    const pauseWhenHidden = () => { if (document.hidden) setPaused(true); };
+    document.addEventListener("visibilitychange", pauseWhenHidden);
+    return () => document.removeEventListener("visibilitychange", pauseWhenHidden);
+  }, []);
 
   // The parent remounts this component for each active story id, so state initializers
   // already belong to the current story; this effect only performs external side effects.
@@ -61,16 +68,27 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
   }, [story, currentUser, owner, archive]);
 
   useEffect(() => {
-    if (!story || story.video || paused) return;
-    const timer = window.setTimeout(next, STORY_DURATION_MS);
-    return () => window.clearTimeout(timer);
-  }, [story, paused, next]);
+    if (!story || mediaError) return;
+    if (story.video) {
+      const node = video.current;
+      if (paused) node?.pause();
+      else void node?.play().catch(() => setPaused(true));
+      return;
+    }
+    if (paused) return;
+    const start = performance.now();
+    const timer = window.setTimeout(next, remaining.current);
+    return () => {
+      window.clearTimeout(timer);
+      remaining.current = Math.max(0, remaining.current - (performance.now() - start));
+    };
+  }, [story, paused, next, mediaError]);
 
   useEffect(() => {
     if (!story) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const typing = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
+      const typing = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "VIDEO" || target?.isContentEditable;
       if (typing && event.key !== "Escape") return;
       if (event.key === "Escape") {
         event.preventDefault();
@@ -110,6 +128,7 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
       return;
     }
     setVoting(true);
+    setPaused(true);
     try {
       const result = await write<{ ok: boolean; poll: StoryPoll }>(`/api/stories/${encodeURIComponent(story.id)}/vote`, { choice });
       setPoll(result.poll);
@@ -147,6 +166,7 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
       return;
     }
     setLoadingViewers(true);
+    setPaused(true);
     try {
       const result = await write<{ ok: boolean; viewers: Person[]; highlight: boolean }>("/api/stories", { id: story.id }, "PATCH");
       setViewers(result.viewers);
@@ -185,8 +205,8 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
             <span key={item.id} className="h-0.5 flex-1 overflow-hidden rounded bg-white/30">
               {i < index ? <span className="block h-full w-full bg-white" /> :
                 i === index ? (item.video ? <span className="block h-full bg-white transition-[width] duration-200" style={{ width: `${progress}%` }} /> :
-                  <span className={`block h-full bg-white ${paused ? "" : "arena-story-progress"}`}
-                    style={paused ? { width: "100%" } : { animationPlayState: paused ? "paused" : "running" }} />) : null}
+                  <span className="arena-story-progress block h-full bg-white"
+                    style={{ animationPlayState: paused || mediaError ? "paused" : "running" }} />) : null}
             </span>
           ))}
         </div>
@@ -211,7 +231,9 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
         <div className="relative mt-2 min-h-0 flex-1 overflow-hidden rounded-xl">
           <StoryFrame style={story.style} text={frameText} media={hasMedia} video={story.video}>
             {hasMedia && !mediaError && (story.video ? (
-              <video key={story.id} src={story.mediaUrl} controls playsInline autoPlay muted
+              <video ref={video} key={story.id} src={story.mediaUrl} controls playsInline muted
+                onPause={event => { if (!event.currentTarget.ended) setPaused(true); }}
+                onPlay={() => setPaused(false)}
                 onEnded={next}
                 onTimeUpdate={event => {
                   const node = event.currentTarget;
@@ -223,14 +245,14 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
               <img src={story.mediaUrl} alt={story.text || ""} onError={() => setMediaError(true)} className="size-full object-contain" />
             ))}
             {mediaError && (
-              <div className="flex size-full flex-col items-center justify-center gap-2 bg-soft p-6 text-center text-sm text-foreground">
+              <div className="relative z-20 flex size-full flex-col items-center justify-center gap-2 bg-soft p-6 text-center text-sm text-foreground">
                 <p role="alert">{ta ? "மீடியாவை ஏற்ற முடியவில்லை." : "This media couldn’t be loaded."}</p>
                 <button type="button" className="arena-btn" onClick={() => setMediaError(false)}>{t("common.tryAgain")}</button>
               </div>
             )}
 
             {story.poll && poll && (
-              <div className={`absolute inset-x-3 z-10 rounded-2xl bg-white/95 p-3 text-foreground shadow-xl ${hasMedia ? "bottom-16" : "inset-0 m-auto h-fit max-w-sm"}`}>
+              <div className={`absolute inset-x-3 z-10 overflow-y-auto rounded-2xl bg-background p-3 text-foreground shadow-xl ${hasMedia ? "bottom-16 max-h-[calc(100%-5rem)]" : "inset-y-0 m-auto h-fit max-h-full max-w-sm"}`}>
                 <p className="mb-2 text-center text-sm font-bold wrap-anywhere">{poll.question}</p>
                 <div className="space-y-2">
                   {poll.options.map((option, choice) => {
@@ -258,7 +280,7 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
             )}
 
             {story.question && (
-              <div className={`absolute inset-x-3 z-10 rounded-2xl bg-white/95 p-3 text-center text-foreground shadow-xl ${hasMedia ? "top-4" : "inset-0 m-auto h-fit max-w-sm"}`}>
+              <div className={`absolute inset-x-3 z-10 max-h-[90%] overflow-y-auto rounded-2xl bg-background p-3 text-center text-foreground shadow-xl ${hasMedia ? "top-4" : "inset-y-0 m-auto h-fit max-w-sm"}`}>
                 <p className="text-xs font-semibold tracking-wide text-muted uppercase">{ta ? "கேள்வி" : "Question"}</p>
                 <p className="mt-1 text-base font-bold wrap-anywhere">{story.question}</p>
                 <p className="mt-1 text-xs text-muted">{ta ? "உங்கள் பதிலை கீழே அனுப்புங்கள்." : "Send your answer below."}</p>
@@ -267,9 +289,9 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
           </StoryFrame>
 
           <button type="button" aria-label={ta ? "முந்தையது" : "Previous story"} onClick={previous}
-            className="absolute inset-y-0 left-0 z-[1] w-1/3" />
+            className={`absolute top-0 left-0 z-[1] w-1/3 ${story.video ? "bottom-16" : "bottom-0"}`} />
           <button type="button" aria-label={isLast ? (ta ? "மூடு" : "Finish stories") : (ta ? "அடுத்தது" : "Next story")} onClick={next}
-            className="absolute inset-y-0 right-0 z-[1] w-2/3" />
+            className={`absolute top-0 right-0 z-[1] w-2/3 ${story.video ? "bottom-16" : "bottom-0"}`} />
         </div>
 
         {owner ? (
@@ -295,7 +317,7 @@ export function StoryViewer({ group, index, close, next, previous, refresh, arch
           </div>
         ) : story.canInteract && !archive ? (
           <form onSubmit={sendReply} className="mt-2 flex items-center gap-2">
-            <input ref={replyRef} value={reply} onChange={event => setReply(event.target.value)} maxLength={500}
+            <input onFocus={() => setPaused(true)} value={reply} onChange={event => setReply(event.target.value)} maxLength={500}
               aria-label={story.question ? (ta ? "உங்கள் பதில்" : "Your answer") : (ta ? "செய்தி" : "Message")}
               placeholder={story.question ? (ta ? "உங்கள் பதிலை எழுதுங்கள்…" : "Type your answer…") :
                 story.poll ? (ta ? "வாக்கெடுப்பு குறித்து செய்தி…" : "Message about this poll…") :

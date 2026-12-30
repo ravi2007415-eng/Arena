@@ -8,6 +8,7 @@ import { parseCaptions } from "@/lib/captions";
 import { uploadPost } from "@/lib/composer-media";
 import { SPORT_IDS } from "@/lib/sport-themes";
 import { MEDIA_LIMIT } from "@/lib/post-media";
+import { localPublishTime, scheduleLabel, validPublishTime } from "@/lib/post-schedule";
 import { useArena } from "../ArenaProvider";
 import { CaptionField } from "./CaptionField";
 import { ComposerMedia } from "./ComposerMedia";
@@ -30,7 +31,8 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [formError, setFormError] = useState("");
-  const [result, setResult] = useState<{ approved: boolean; draft: boolean } | null>(null);
+  const [result, setResult] = useState<{ approved: boolean; draft: boolean; publishAt?: string } | null>(null);
+  const scheduling = draft.publishTime != null;
 
   const announced = useRef(false);
   useEffect(() => {
@@ -47,7 +49,13 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const draftAction = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft";
+    const publishAt = scheduling && !draftAction ? localPublishTime(draft.publishTime ?? "") : undefined;
     setFormError("");
+    if (publishAt !== undefined && !validPublishTime(publishAt, draft.mediaPost ? undefined : draft.date, draft.time)) {
+      setFormError(scheduleLabel(ta));
+      event.currentTarget.querySelector<HTMLInputElement>("[name=publishTime]")?.focus();
+      return;
+    }
     if (titleValid === false) {
       setFormError(t("social.titleMinLength"));
       return;
@@ -82,6 +90,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
     try {
       const payload = JSON.stringify({
         draft: draftAction,
+        publishAt,
         venue: draft.venue,
         tournament: !draft.mediaPost && draft.tournament,
         type,
@@ -106,7 +115,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
         }),
       });
       const upload = await uploadPost(payload, draft.items, setProgress);
-      setResult({ approved: upload.approved, draft: draftAction });
+      setResult({ approved: upload.approved, draft: draftAction, publishAt });
       reset();
       setMediaBlocked(false);
     } catch (error) {
@@ -128,10 +137,15 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
       <section className="px-5 py-12 text-center" aria-live="polite">
         <Trophy className="mx-auto h-10 w-10 text-link" strokeWidth={1.6} />
         <h1 className="mt-4 text-lg font-semibold">
-          {result.draft ? (ta ? "வரைவு சேமிக்கப்பட்டது" : "Draft saved") : result.approved ? t("social.publishSuccess") : t("social.publishPending")}
+          {result.publishAt ? (ta ? "பதிவு திட்டமிடப்பட்டது" : "Post scheduled") :
+            result.draft ? (ta ? "வரைவு சேமிக்கப்பட்டது" : "Draft saved") : result.approved ? t("social.publishSuccess") : t("social.publishPending")}
         </h1>
+        {result.publishAt && <p className="mt-2 text-sm">
+          <time dateTime={result.publishAt}>{new Date(result.publishAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}</time>
+          {!result.approved && <span className="block text-muted">{t("social.approvalNote")}</span>}
+        </p>}
         <div className="mt-6 flex flex-col items-center gap-3">
-          {result.draft && <Link className="arena-btn" href={`/${locale}/profile`}>{t("navigation.profile")}</Link>}
+          {(result.draft || result.publishAt) && <Link className="arena-btn" href={`/${locale}/profile`}>{t("navigation.profile")}</Link>}
           <Link
             href={`/${locale}`}
             className="inline-flex min-h-11 items-center justify-center rounded-full bg-action px-5 text-sm font-semibold text-white"
@@ -308,7 +322,6 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
           </div>
         </>}
 
-        {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
 
         {!draft.mediaPost && <div className="space-y-3 text-sm">
           <label>{ta ? "மைதானம் மற்றும் முகவரி" : "Venue and address"}
@@ -316,7 +329,21 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
           <label className="arena-row min-h-11"><input type="checkbox" checked={draft.tournament} onChange={event => update({ tournament: event.target.checked })} />
             {ta ? "தொடர் போட்டி · அணிப் பதிவு" : "Tournament · Team applications"}</label>
         </div>}
-        <p className="text-xs text-[var(--muted)]">{t("social.approvalNote")}</p>
+        <div className="space-y-2 text-sm">
+          <label className="arena-row min-h-11 font-medium">
+            <input type="checkbox" checked={scheduling} onChange={e => {
+              update({ publishTime: e.target.checked ? "" : null }); setFormError("");
+            }} />
+            {ta ? "பின்னர் வெளியிடத் திட்டமிடு" : "Schedule for later"}
+          </label>
+          {scheduling && <label className="block">{ta ? "வெளியீட்டு நேரம் (உள்ளூர் நேரம்)" : "Publish at (local time)"}
+            <input className="arena-field min-w-0" type="datetime-local" required name="publishTime"
+              aria-describedby="publish-help" aria-invalid={formError === scheduleLabel(ta)}
+              value={draft.publishTime ?? ""} onChange={e => { update({ publishTime: e.target.value }); setFormError(""); }} />
+          </label>}
+          <p id="publish-help" className="text-xs text-muted">{t("social.approvalNote")}</p>
+          {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
+        </div>
 
         {progress !== null && (
           <div role="status" aria-live="polite" className="space-y-1 text-xs text-link">
@@ -333,7 +360,7 @@ export function CreatePostClient({ initialMedia = false }: { initialMedia?: bool
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-white disabled:opacity-50"
         >
           <CirclePlus className="h-4 w-4" />
-          {submitting && progress === null ? t("social.publishing") : t("social.publishNotice")}
+          {submitting && progress === null ? t("social.publishing") : scheduling ? (ta ? "பதிவைத் திட்டமிடு" : "Schedule post") : t("social.publishNotice")}
         </button>
         <button type="submit" value="draft" disabled={submitting || mediaBusy || totalSize > MEDIA_LIMIT}
           className="arena-btn w-full">{ta ? "வரைவாகச் சேமி" : "Save draft"}</button>

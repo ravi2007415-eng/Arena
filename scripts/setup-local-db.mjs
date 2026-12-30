@@ -58,6 +58,8 @@ try {
       }
     );
   }
+  await client.db(dbName).collection("posts").createIndex({ mentionsDue: 1, publishAt: 1 },
+    { partialFilterExpression: { mentionsDue: true }, name: "scheduled_mentions" });
   console.log(`Local MongoDB indexes ready on database "${dbName}".`);
 } finally {
   await client.close();

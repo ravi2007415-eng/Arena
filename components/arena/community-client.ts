@@ -39,7 +39,7 @@ export function useAction() {
   return { busy, run, ta, locale, t };
 }
 export function useResource<T>(url: string, delay = 0) {
-  const [state, setState] = useState<{ url: string; data?: T; error?: boolean }>();
+  const [state, setState] = useState<{ url: string; version: number; data?: T; error?: boolean }>();
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion(v => v + 1), []);
   useEffect(() => {
@@ -50,8 +50,8 @@ export function useResource<T>(url: string, delay = 0) {
         const response = await fetch(url, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]) });
         if (!response.ok) throw Error();
         const data: T = await response.json();
-        if (!controller.signal.aborted) setState({ url, data });
-      } catch { if (!controller.signal.aborted) setState({ url, error: true }); }
+        if (!controller.signal.aborted) setState({ url, version, data });
+      } catch { if (!controller.signal.aborted) setState({ url, version, error: true }); }
     }, delay);
     window.addEventListener("online", refresh);
     window.addEventListener("arena-refresh", refresh);
@@ -62,5 +62,6 @@ export function useResource<T>(url: string, delay = 0) {
       window.removeEventListener("arena-refresh", refresh);
     };
   }, [url, version, delay, refresh]);
-  return { data: state?.url === url ? state.data : undefined, error: state?.url === url && state.error, refresh };
+  return { data: state?.url === url ? state.data : undefined, error: state?.url === url && state.error,
+    loading: !!url && (state?.url !== url || state.version !== version), refresh };
 }

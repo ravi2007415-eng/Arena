@@ -113,7 +113,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
     if (commentsOpen) loadPostComments(post.id);
   }, [commentsOpen, loadPostComments, post.id]);
 
-  const published = post.approved && !post.isDraft && !post.archived;
+  const published = post.approved && !post.isDraft && !post.archived && !post.scheduled;
   const showLikeHeart = () => {
     if (!published) return;
     if (!liked) togglePostReaction(post.id, likeCount);
@@ -337,6 +337,7 @@ export function HomeFeedPostCard({ post, reel = false }: { post: FeedPost; reel?
           <p className="py-2 text-sm font-semibold text-muted">
             {post.archived ? (ta?"காப்பகம்":"Archived") : post.isDraft ? (ta?"வரைவு":"Draft") : post.status === "rejected"
               ? (locale === "ta" ? "நிராகரிக்கப்பட்டது" : "Rejected")
+              : post.scheduled && post.approved ? (ta ? "திட்டமிடப்பட்டது" : "Scheduled")
               : (locale === "ta" ? "ஒப்புதலுக்காகக் காத்திருக்கிறது" : "Awaiting approval")}
           </p>
         )}

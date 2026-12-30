@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { storageUnavailableResponse } from "@/lib/api-errors";
 import { getMongoDb, MONGO_COLLECTIONS } from "@/lib/mongodb";
 import { postIdFilter } from "@/lib/post-id";
+import { deliverScheduledMentions, notifyCaptionMentions } from "@/lib/mentions";
 
 export async function PATCH(
   request: Request,
@@ -21,16 +22,20 @@ export async function PATCH(
   if (!db) return storageUnavailableResponse("The post was not updated.");
 
   try {
-    const result = await db.collection(MONGO_COLLECTIONS.posts).updateOne({ ...postIdFilter(id), isDraft: { $ne: true }, archived: { $ne: true } }, {
+    const before = await db.collection(MONGO_COLLECTIONS.posts).findOneAndUpdate({ ...postIdFilter(id), isDraft: { $ne: true }, archived: { $ne: true } }, {
       $set: {
         approved: body.action === "approve",
         status: body.action === "approve" ? "approved" : "rejected",
         reviewedAt: new Date().toISOString(),
         reviewedBy: guard.session.userId,
       },
-    });
-    if (result.matchedCount === 0) {
+    }, { returnDocument: "before", projection: { media: 0 } });
+    if (!before) {
       return NextResponse.json({ ok: false, error: "Post not found." }, { status: 404 });
+    }
+    if (body.action === "approve" && !before.approved) {
+      if (before.mentionsDue) await deliverScheduledMentions(db, id).catch(() => undefined);
+      else await notifyCaptionMentions(db, before);
     }
     return NextResponse.json({ ok: true, approved: body.action === "approve" });
   } catch {
